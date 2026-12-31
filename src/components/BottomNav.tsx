@@ -27,7 +27,7 @@ export const BottomNav = ({ currentTab, onTabSelect, accentColor }: Props) => (
 
 const styles = StyleSheet.create({
   container: { position: 'absolute', bottom: 25, left: 0, right: 0, alignItems: 'center' },
-  pill: { flexDirection: 'row', height: 60, width: '55%', backgroundColor: Theme.colors.surface, borderRadius: 30, justifyContent: 'space-around', alignItems: 'center', borderWidth: 1, borderColor: Theme.colors.border, elevation: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.8, shadowRadius: 15 },
+  pill: { flexDirection: 'row', height: 60, width: '55%', backgroundColor: Theme.colors.cardBackground, borderRadius: 30, justifyContent: 'space-around', alignItems: 'center', borderWidth: 1, borderColor: Theme.colors.cardBorder, elevation: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.8, shadowRadius: 15 },
   navItem: { alignItems: 'center', justifyContent: 'center', flex: 1 },
   navText: { fontSize: 10, marginTop: 4, color: Theme.colors.textSecondary }
 });

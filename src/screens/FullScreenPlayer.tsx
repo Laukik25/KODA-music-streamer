@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   View, Text, Image, TouchableOpacity, StyleSheet, Modal, 
   Dimensions, Animated, PanResponder, ScrollView
@@ -9,6 +9,10 @@ import TrackPlayer, { RepeatMode } from '@rntp/player';
 import { Theme } from '../theme';
 import { usePlayer } from '../contexts/PlayerContext';
 import { MusicService, LyricLine } from '../services/MusicService';
+import { testClipIndex } from '../utils/testClip';
+import { SleepTimer } from '../components/SleepTimer';
+import { artworkGesture } from '../utils/playerGesture';
+import { formatTime, seconds, seekPosition } from '../utils/timeFormat';
 import { SpicyLyrics } from '../components/SpicyLyrics';
 
 const { width, height } = Dimensions.get('window');
@@ -23,9 +27,9 @@ interface Props {
 }
 
 export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onToggleLike }: Props) => {
-  const { activeSong, activePlaylist, isPlaying, togglePlay, skip, playSong, reorderQueue } = usePlayer();
+  const { activeSong, activePlaylist, isPlaying, togglePlay, skip, jumpTo, reorderQueue } = usePlayer();
   
-  const [repeatMode, setRepeatMode] = useState(0); 
+  const [repeatMode, setRepeatMode] = useState(RepeatMode.Off);
   const [isShuffle, setIsShuffle] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
   
@@ -36,48 +40,61 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
   const [isEditing, setIsEditing] = useState(false);
   const [anchoredSongId, setAnchoredSongId] = useState<string | null>(null);
 
-  const [localIsLiked, setLocalIsLiked] = useState(isLiked);
-  useEffect(() => { setLocalIsLiked(isLiked); }, [isLiked]);
-
-  const showQueueRef = useRef(showQueue);
-  useEffect(() => { showQueueRef.current = showQueue; }, [showQueue]);
-
   const [position, setPosition] = useState(0);
-  const [trackDuration, setTrackDuration] = useState(activeSong?.duration ?? 100);
+  const [trackDuration, setTrackDuration] = useState(seconds(activeSong?.duration));
   const [isSeeking, setIsSeeking] = useState(false);
   const [seekVal, setSeekVal] = useState(0);
+  const seekTrack = useRef<string | null>(null);
 
   useEffect(() => {
     setPosition(0);
-    setSeekVal(0);
-    if (activeSong && activeSong.duration && activeSong.duration > 0) {
-      setTrackDuration(activeSong.duration);
-    }
-    
-    if (activeSong) {
-      setLyricsLoading(true);
-      MusicService.getSyncedLyrics(activeSong.title, activeSong.artist, String(activeSong.id)).then((fetchedLyrics) => {
-        setLyrics(fetchedLyrics);
-        setLyricsLoading(false);
-      });
-    }
+    setIsSeeking(false);
+    seekTrack.current = null;
+    setTrackDuration(seconds(activeSong?.duration));
   }, [activeSong?.id]);
 
   useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (isPlaying && !isSeeking) {
-      interval = setInterval(async () => {
-        try {
-          const progress = await TrackPlayer.getProgress();
-          if (progress && typeof progress.position === 'number') {
-            setPosition(progress.position);
-            if (progress.duration > 0) setTrackDuration(progress.duration);
-          }
-        } catch (e) {}
-      }, 200); 
+    if (!visible || !showLyrics || !activeSong) return;
+    if (__DEV__ && testClipIndex(activeSong.id) >= 0) {
+      setLyrics([0, 5, 10].map(time => ({ time, text: 'Seek to ' + time + ' seconds' })));
+      setLyricsLoading(false);
+      return;
     }
-    return () => clearInterval(interval);
-  }, [isPlaying, isSeeking]);
+    let current = true;
+    setLyrics([]);
+    setLyricsLoading(true);
+    MusicService.getSyncedLyrics(activeSong.title, activeSong.artist, activeSong.id)
+      .then(result => { if (current) setLyrics(result); })
+      .catch(() => { if (current) setLyrics([]); })
+      .finally(() => { if (current) setLyricsLoading(false); });
+    return () => { current = false; };
+  }, [activeSong?.id, visible, showLyrics]);
+
+  useEffect(() => {
+    if (!visible || isSeeking) return;
+    const refresh = () => {
+      const progress = TrackPlayer.getProgress();
+      const duration = seconds(progress.duration) || seconds(activeSong?.duration);
+      setTrackDuration(duration);
+      setPosition(duration ? seekPosition(progress.position, duration) : seconds(progress.position));
+    };
+    refresh();
+    const timer = setInterval(refresh, isPlaying ? 250 : 1000);
+    return () => clearInterval(timer);
+  }, [visible, isSeeking, isPlaying, activeSong?.id, activeSong?.duration]);
+
+  useEffect(() => {
+    if (!visible) return;
+    setIsShuffle(TrackPlayer.isShuffleEnabled());
+    setRepeatMode(TrackPlayer.getRepeatMode());
+  }, [visible, activeSong?.id]);
+
+  const seek = (value: number) => {
+    if (!trackDuration || TrackPlayer.getActiveMediaItem()?.mediaId !== activeSong?.id) return;
+    const next = seekPosition(value, trackDuration);
+    TrackPlayer.seekTo(next);
+    setPosition(next);
+  };
 
   const translateY = useRef(new Animated.Value(height)).current;
   const translateX = useRef(new Animated.Value(0)).current;
@@ -86,8 +103,6 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
   const artworkBounce = useRef(new Animated.Value(0.95)).current; 
   const heartScale = useRef(new Animated.Value(1)).current;
 
-  const onSkipRef = useRef(skip);
-  useEffect(() => { onSkipRef.current = skip; }, [skip]);
 
   useEffect(() => {
     Animated.spring(artworkBounce, { toValue: isPlaying ? 1 : 0.95, friction: 8, tension: 40, useNativeDriver: true }).start();
@@ -102,6 +117,7 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
       setShowQueue(false);
       setIsEditing(false);
       setShowLyrics(false);
+      queueDragY.setValue(0);
       setAnchoredSongId(null);
     }
   }, [visible]);
@@ -119,85 +135,84 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
   };
 
   const handleLikePress = () => {
-    setLocalIsLiked(!localIsLiked);
+    onToggleLike();
     Animated.sequence([
       Animated.timing(heartScale, { toValue: 0.7, duration: 50, useNativeDriver: true }),
       Animated.spring(heartScale, { toValue: 1.3, friction: 4, tension: 150, useNativeDriver: true }),
       Animated.spring(heartScale, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true })
     ]).start();
-    setTimeout(() => { onToggleLike(); }, 0);
   };
 
-  const handleRepeatToggle = async () => {
-    try {
-      const nextMode = (repeatMode + 1) % 3;
-      setRepeatMode(nextMode);
-      if (nextMode === 0) await TrackPlayer.setRepeatMode('off' as unknown as RepeatMode);
-      if (nextMode === 1) await TrackPlayer.setRepeatMode('queue' as unknown as RepeatMode);
-      if (nextMode === 2) await TrackPlayer.setRepeatMode('track' as unknown as RepeatMode);
-    } catch(e) {}
+  const handleRepeatToggle = () => {
+    const next = repeatMode === RepeatMode.Off ? RepeatMode.All
+      : repeatMode === RepeatMode.All ? RepeatMode.One : RepeatMode.Off;
+    TrackPlayer.setRepeatMode(next);
+    setRepeatMode(next);
   };
 
-  const handleQueueAction = async (songId: string, action: 'top' | 'bottom' | 'anchor' | 'drop') => {
+  const handleShuffleToggle = () => {
+    TrackPlayer.setShuffleEnabled(!isShuffle);
+    setIsShuffle(!isShuffle);
+  };
+
+  const handleQueueAction = (songId: string, action: 'top' | 'bottom' | 'anchor' | 'drop') => {
     if (action === 'anchor') {
       setAnchoredSongId(anchoredSongId === songId ? null : songId);
     } else if (action === 'drop' && anchoredSongId) {
-      await reorderQueue(anchoredSongId, 'move', songId);
+      reorderQueue(anchoredSongId, 'move', songId);
       setAnchoredSongId(null);
     } else if (action === 'top' || action === 'bottom') {
-      await reorderQueue(songId, action);
+      reorderQueue(songId, action);
       setAnchoredSongId(null);
     }
-  };
-
-  const formatTime = (seconds: number) => {
-    if (typeof seconds !== 'number' || isNaN(seconds) || seconds < 0) return '0:00'; 
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   };
 
   const mainScale = queueTransition.interpolate({ inputRange: [0, 1], outputRange: [1, 0.88] });
   const mainOpacity = queueTransition.interpolate({ inputRange: [0, 1], outputRange: [1, 0.3] });
   const queueTranslateY = queueTransition.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
 
-  const panResponder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => !showQueueRef.current,
-    onMoveShouldSetPanResponder: (_, gestureState) => {
-       if (showQueueRef.current) return false; 
-       return Math.abs(gestureState.dy) > 10 || Math.abs(gestureState.dx) > 10;
+  const gesture = useRef(artworkGesture());
+  const restore = () => {
+    for (const value of [translateX, translateY]) {
+      Animated.spring(value, { toValue: 0, useNativeDriver: true, bounciness: 5 }).start();
+    }
+  };
+
+  // Limit the responder to the artwork. The slider, lyrics and queue own their touches.
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderGrant: event => {
+      gesture.current = artworkGesture();
+      gesture.current.sample(event.nativeEvent.touches);
     },
-    onPanResponderMove: (_, gestureState) => {
-      if (Math.abs(gestureState.dx) > Math.abs(gestureState.dy)) translateX.setValue(gestureState.dx);
-      else if (gestureState.dy > 0) translateY.setValue(gestureState.dy);
-    },
-    onPanResponderRelease: (_, gestureState) => {
-      if (Math.abs(gestureState.dx) > Math.abs(gestureState.dy)) {
-        if (gestureState.dx < -70) {
-          Animated.timing(translateX, { toValue: -width, duration: 180, useNativeDriver: true }).start(() => { 
-            onSkipRef.current('next'); 
-            translateX.setValue(0); 
-          });
-        } else if (gestureState.dx > 70) {
-          Animated.timing(translateX, { toValue: width, duration: 180, useNativeDriver: true }).start(() => { 
-            onSkipRef.current('prev'); 
-            translateX.setValue(0); 
-          });
-        } else {
-          Animated.spring(translateX, { toValue: 0, useNativeDriver: true, tension: 100, friction: 10 }).start();
-        }
-      } else {
-        if (gestureState.dy > 140 || gestureState.vy > 0.6) {
-          handleClose();
-        } else {
-          Animated.spring(translateY, { toValue: 0, useNativeDriver: true, bounciness: 6 }).start();
-        }
+    onPanResponderStart: event => {
+      gesture.current.sample(event.nativeEvent.touches);
+      if (gesture.current.multi()) {
+        translateX.setValue(0);
+        translateY.setValue(0);
       }
     },
-  })).current;
+    onPanResponderMove: (event, { dx, dy }) => {
+      gesture.current.sample(event.nativeEvent.touches);
+      if (gesture.current.multi()) return;
+      const sideways = Math.abs(dx) > Math.abs(dy);
+      translateX.setValue(sideways ? dx : 0);
+      translateY.setValue(sideways ? 0 : Math.max(0, dy));
+    },
+    onPanResponderEnd: () => gesture.current.lift(),
+    onPanResponderTerminate: restore,
+    onPanResponderRelease: (_, { dx, dy }) => {
+      const action = gesture.current.finish(dx, dy);
+      if (action === 'close') return handleClose();
+      restore();
+      if (action === 'toggle') togglePlay();
+      else if (action === 'next' || action === 'prev') skip(action);
+      else if (action === 'queue') setShowQueue(true);
+    },
+  }), [skip, togglePlay, onClose]);
 
   const queuePanResponder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
+    onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dy > 10,
     onPanResponderMove: (_, gestureState) => { if (gestureState.dy > 0) queueDragY.setValue(gestureState.dy); },
     onPanResponderRelease: (_, gestureState) => {
@@ -214,12 +229,17 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
 
   if (!activeSong) return null;
   const currentIndex = activePlaylist.findIndex(s => String(s.id) === String(activeSong?.id));
-  const upcomingSongs = currentIndex !== -1 ? activePlaylist.slice(currentIndex + 1) : [];
+  const upcomingSongs = isShuffle ? activePlaylist.filter((_, i) => i !== currentIndex)
+    : currentIndex !== -1 ? activePlaylist.slice(currentIndex + 1) : [];
 
   return (
-    <Modal visible={visible} transparent={true} animationType="none" statusBarTranslucent={true} onRequestClose={onClose}>
+    <Modal visible={visible} transparent={true} animationType="none" statusBarTranslucent={true} onRequestClose={() => {
+      if (showLyrics) setShowLyrics(false);
+      else if (showQueue) { setShowQueue(false); setIsEditing(false); setAnchoredSongId(null); }
+      else handleClose();
+    }}>
       <View style={styles.modalOverlay}>
-        <Animated.View style={[styles.container, { transform: [{ translateY }] }]} {...panResponder.panHandlers}>
+        <Animated.View style={[styles.container, { transform: [{ translateY }] }]}>
           
           <Animated.View style={{ flex: 1, transform: [{ scale: mainScale }, { translateX }], opacity: mainOpacity }}>
             <View style={styles.swipeHandle} />
@@ -229,16 +249,17 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
                 <Ionicons name="chevron-down" size={32} color={Theme.colors.textPrimary} />
               </TouchableOpacity>
               <View style={styles.headerRightActions}>
-                <TouchableOpacity onPress={() => setShowLyrics(true)} style={styles.actionBtn}>
+                <SleepTimer accentColor={accentColor} />
+                <TouchableOpacity accessibilityLabel="Lyrics" onPress={() => setShowLyrics(true)} style={styles.actionBtn}>
                   <Ionicons name="text-outline" size={26} color={Theme.colors.textPrimary} />
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => setShowQueue(!showQueue)} style={styles.actionBtn}>
+                <TouchableOpacity accessibilityLabel="Up next" onPress={() => setShowQueue(!showQueue)} style={styles.actionBtn}>
                   <Ionicons name="reorder-three" size={28} color={showQueue ? accentColor : Theme.colors.textPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
 
-            <View style={styles.centerStage}>
+            <View style={styles.centerStage} {...panResponder.panHandlers}>
               <Animated.View style={[styles.artworkContainer, { transform: [{ scale: artworkBounce }] }]}>
                 <Image source={{ uri: activeSong.artwork }} style={styles.artwork} />
               </Animated.View>
@@ -252,20 +273,20 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
                 </View>
                 <TouchableOpacity onPress={handleLikePress} activeOpacity={1} style={{ padding: 10 }} hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}>
                   <Animated.View style={{ transform: [{ scale: heartScale }] }}>
-                    <Ionicons name={localIsLiked ? "heart" : "heart-outline"} size={32} color={localIsLiked ? accentColor : Theme.colors.textSecondary} />
+                    <Ionicons name={isLiked ? "heart" : "heart-outline"} size={32} color={isLiked ? accentColor : Theme.colors.textSecondary} />
                   </Animated.View>
                 </TouchableOpacity>
               </View>
 
               <View style={styles.sliderContainer}>
                 <Slider 
-                  style={styles.slider} minimumValue={0} maximumValue={trackDuration} 
+                  style={styles.slider} minimumValue={0} maximumValue={trackDuration || 1} disabled={!trackDuration || currentIndex < 0}
                   value={isSeeking ? seekVal : position} 
-                  onSlidingStart={(val) => { setIsSeeking(true); setSeekVal(val); }}
+                  onSlidingStart={(val) => { seekTrack.current = activeSong.id; setIsSeeking(true); setSeekVal(val); }}
                   onValueChange={setSeekVal}
-                  onSlidingComplete={async (val) => {
-                    try { await TrackPlayer.seekTo(Math.floor(val)); setPosition(val); } catch(e) {}
-                    setTimeout(() => setIsSeeking(false), 200);
+                  onSlidingComplete={val => {
+                    if (seekTrack.current === activeSong.id) seek(val);
+                    setIsSeeking(false);
                   }}
                   minimumTrackTintColor={Theme.colors.textPrimary} maximumTrackTintColor={'rgba(255,255,255,0.15)'} thumbTintColor={Theme.colors.textPrimary} 
                 />
@@ -276,21 +297,21 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
               </View>
 
               <View style={styles.controlsContainer}>
-                <TouchableOpacity onPress={() => setIsShuffle(!isShuffle)} style={styles.controlIcon}>
+                <TouchableOpacity accessibilityLabel="Shuffle" accessibilityState={{ selected: isShuffle }} onPress={handleShuffleToggle} style={styles.controlIcon}>
                   <Ionicons name="shuffle" size={22} color={isShuffle ? accentColor : Theme.colors.textSecondary} />
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => skip('prev')} style={styles.controlIcon}>
                   <Ionicons name="play-skip-back" size={32} color={Theme.colors.textPrimary} />
                 </TouchableOpacity>
-                <TouchableOpacity onPress={togglePlay} style={[styles.playBtn, { backgroundColor: accentColor }]}>
+                <TouchableOpacity accessibilityLabel={isPlaying ? "Pause" : "Play"} onPress={togglePlay} style={[styles.playBtn, { backgroundColor: accentColor }]}>
                   <Ionicons name={isPlaying ? "pause" : "play"} size={32} color={Theme.colors.background} style={{ marginLeft: isPlaying ? 0 : 3 }} />
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => skip('next')} style={styles.controlIcon}>
                   <Ionicons name="play-skip-forward" size={32} color={Theme.colors.textPrimary} />
                 </TouchableOpacity>
-                <TouchableOpacity onPress={handleRepeatToggle} style={[styles.controlIcon, styles.repeatBtn]}>
-                  <Ionicons name="repeat" size={22} color={repeatMode > 0 ? accentColor : Theme.colors.textSecondary} />
-                  {repeatMode === 2 && <View style={styles.repeatBadge}><Text style={[styles.repeatBadgeText, { color: accentColor }]}>1</Text></View>}
+                <TouchableOpacity accessibilityLabel={"Repeat " + repeatMode} onPress={handleRepeatToggle} style={[styles.controlIcon, styles.repeatBtn]}>
+                  <Ionicons name="repeat" size={22} color={repeatMode !== RepeatMode.Off ? accentColor : Theme.colors.textSecondary} />
+                  {repeatMode === RepeatMode.One && <View style={styles.repeatBadge}><Text style={[styles.repeatBadgeText, { color: accentColor }]}>1</Text></View>}
                 </TouchableOpacity>
               </View>
             </View>
@@ -300,13 +321,13 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
             <View {...queuePanResponder.panHandlers} style={styles.queueDragZone}>
               <View style={styles.queueSwipeHandle} />
               <View style={styles.queueHeaderRow}>
-                <Text style={styles.queueHeaderTitle}>Up Next</Text>
+                <Text style={styles.queueHeaderTitle}>{isShuffle ? "Queue" : "Up Next"}</Text>
                 
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <TouchableOpacity onPress={() => { setIsEditing(!isEditing); setAnchoredSongId(null); }} style={[styles.editBtn, isEditing && { backgroundColor: accentColor }]}>
+                  {!isShuffle && <TouchableOpacity onPress={() => { setIsEditing(!isEditing); setAnchoredSongId(null); }} style={[styles.editBtn, isEditing && { backgroundColor: accentColor }]}>
                     <Text style={[styles.editBtnText, isEditing && { color: Theme.colors.background }]}>{isEditing ? "Done" : "Edit"}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setShowQueue(false)} style={styles.closeQueueBtn}>
+                  </TouchableOpacity>}
+                  <TouchableOpacity onPress={() => { setShowQueue(false); setIsEditing(false); setAnchoredSongId(null); }} style={styles.closeQueueBtn}>
                     <Ionicons name="close-circle" size={32} color={Theme.colors.textSecondary} />
                   </TouchableOpacity>
                 </View>
@@ -320,13 +341,13 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
 
                 return (
                   <View key={`${song.id}-${idx}`} style={styles.queueItemWrapper}>
-                    <View style={[styles.queueItemRow, isAnchored && { opacity: 0.5 }]}>
+                    <TouchableOpacity disabled={isEditing} onPress={() => { jumpTo(song.id); setShowQueue(false); }} style={[styles.queueItemRow, isAnchored && { opacity: 0.5 }]}>
                       <Image source={{ uri: song.artwork }} style={styles.queueArtwork} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.queueItemTitle} numberOfLines={1}>{song.title}</Text>
                         <Text style={styles.queueItemArtist} numberOfLines={1}>{song.artist}</Text>
                       </View>
-                    </View>
+                    </TouchableOpacity>
 
                     {isEditing && (
                       <View style={styles.editOverlay}>
@@ -370,7 +391,8 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
                 activeSong={activeSong} 
                 lyrics={lyrics} 
                 lyricsLoading={lyricsLoading} 
-                position={position} 
+                position={position}
+                onSeek={seek}
                 isPlaying={isPlaying} 
                 accentColor={accentColor} 
                 onClose={() => setShowLyrics(false)} 

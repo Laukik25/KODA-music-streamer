@@ -1,0 +1,72 @@
+# KODA Android test guide
+
+Use KODA Dev for these checks. The standard app and its saved library stay separate. No paid service or music account is needed for the silent tests.
+
+## Launch on a USB-connected phone
+
+With a development APK already built in this checkout, unlock your phone, approve USB debugging for your own laptop, and run `npm run phone` from the project root. This checks the APK's actual package with Android Build Tools, requires one authorized device, installs KODA Dev only if missing, and starts Expo over USB. Keep the terminal open. Stop with Ctrl+C after testing. You can turn USB debugging off afterward.
+
+From a fresh checkout use Node 22.13+ or 24, JDK 17, Android SDK 36 with platform-tools on PATH, and ANDROID_HOME set. Run `npm ci`, `npm run typecheck`, `npm test`, then `npm run android` to generate, build and launch the dev client. For a build without installation, use `node scripts/dev.cjs prebuild -p android --no-install`, then run `./gradlew :app:assembleDebug` from android with KODA_VARIANT set to development. On Windows use `.\gradlew.bat`. Expo Go cannot load this native player.
+
+If a generated android folder already exists, check its applicationId before building. Use a fresh checkout for a different variant so no local native customizations are overwritten. The phone script reuses an installed dev client for JS changes. Rebuild the dev client when native dependencies change.
+
+## First five minutes
+
+1. Open **KODA Dev**. Tap **Test playback controls** on the search home screen, then tap the mini player. The clips are deliberately silent. Use the moving time display and pause icon to check playback. Each tap starts a fresh queue of 60, 30 and 15 second clips.
+2. Swipe vertically on the artwork with two fingers together. Time should stop. Repeat in the other direction to resume. Try a pinch, a diagonal, a short two-finger drag and a third finger. None should skip, dismiss or toggle.
+3. Swipe left to advance and right within the first three seconds to go back. Later, Previous may restart the current track. Swipe up for the queue. Tap a track to jump. Swipe down on the artwork to minimize, then swipe up on the mini player.
+4. Open the lyrics button on a silent clip and tap **Seek to 10 seconds**. Press Android Back to return to the player. Drag the slider near the end. The next title and duration should appear together.
+5. Tap the moon and choose **End of this track**. Seek near the end with repeat off. Playback should pause at the boundary. Restart the test queue for the remaining checks.
+
+## Screen off and lock screen
+
+Start KODA Dev last so Android selects its media session. Pause any other media app first.
+
+- With the lock screen lit, use the Android media card. Try pause, play, next and previous where available. Unlock. Title, timer and the play icon should match.
+- In OxygenOS Settings search for **Screen-off gestures** and enable **Music control** if available. With the display fully off, draw two parallel vertical strokes with two fingers. Wake the phone and verify pause. Turn the screen off again and repeat to resume. Try drawing < and > for previous and next. This option depends on the installed OxygenOS build.
+- Android owns lock-screen input. KODA uses the native media session. It does not capture global touches or require accessibility or overlay access. A gesture while the lit lock screen is showing is separate from the screen-off gesture.
+- If the media card works but the gesture does nothing, report the OxygenOS version and whether Music control appears. Check the phone's background battery settings for KODA Dev if playback stops when the display turns off.
+
+## Edge-case checklist
+
+Use test playlists in KODA Dev. For listening checks choose audio you have permission to play. Mark the case pass, fail or unavailable. A short report such as **Q2 failed, Silent track 3 played before 2, shuffle off** is enough. Include the Android and OxygenOS versions, what you did, what you expected and what you observed. Omit serial numbers, account details, signed URLs and full device logs.
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| G1 | Pause from headphones, then use the two-finger gesture in KODA | The first gesture resumes and the icon agrees |
+| G2 | Start a swipe, then interrupt it by going home or locking the screen | Artwork returns to its normal location |
+| G3 | Drag the seek slider horizontally, scroll lyrics, edit the queue | The underlying player stays in place |
+| G4 | Open timer, lyrics, queue, playlist and create dialogs, press Back once for each | Only the top layer closes |
+| Q1 | Tap three tracks rapidly and wait for loading to finish | The final selection wins and no earlier results arrive in its queue |
+| Q2 | With shuffle off, move an upcoming track to top, bottom and another position | The playing item stays put and Next follows the order shown |
+| Q3 | Long press a recently played track, use Play Next twice | A single entry appears after the current one |
+| Q4 | Try Next at the final track with repeat off, then press play after it ends | No invented track or crash. Play can restart the last item |
+| Q5 | Cycle repeat through all, one, off and seek to the end each time | All wraps at queue end, one repeats the same item, off stops at queue end |
+| Q6 | Turn shuffle on, skip several times, reopen the player, then turn it off | Native shuffle is retained. Manual queue editing returns when off |
+| Q7 | If available, play a playlist longer than 26 different tracks | In the foreground, later tracks load as the queue advances. Check background behavior separately |
+| T1 | Set 15 minutes, replace with 30, reopen the timer and cancel | Only one countdown exists. Cancel removes the active indicator |
+| T2 | Use a timed sleep with repeat enabled, lock the phone and wait | Playback pauses when the timer expires. The clock runs during pauses too |
+| L1 | Open an empty playlist, press Play and Shuffle | Nothing plays and the app remains responsive |
+| L2 | Try a blank name, a long name, Marathi text and emoji | Blank names are rejected. Other names remain legible or truncate without breaking layout |
+| L3 | Like twice quickly, then like once. Create a list, add two tracks, reopen KODA Dev | One like remains. The list and both entries persist. Nothing autoplays after a cold start |
+| L4 | Cancel a deletion, then delete only a disposable playlist | Cancel preserves it. Delete removes only that list. Liked Songs remains |
+| S1 | Submit spaces, a nonsense search, and two different searches rapidly | No empty request. A clear empty state appears. Old results never replace a newer query |
+| S2 | Switch tracks while lyrics load. Try untimed or unavailable lyrics | No lines from the old song remain. Missing lyrics leave playback usable |
+| S3 | Disable data and Wi-Fi during a remote lookup, then restore them and retry | No false playing state or phantom queue entries. The local silent test still works over USB |
+| H1 | Disconnect Bluetooth or wired headphones during playback | Check for pause before audio moves to the speaker |
+| H2 | Take a call or let a navigation prompt interrupt playback, then return | No simultaneous streams. Play/pause reflects actual audio focus |
+| H3 | Leave the app playing in the background and reopen it after a track change | Title, controls and progress reflect the native queue |
+| H4 | Use larger system text, dark mode and a long title | Core controls and the final list row stay reachable |
+
+## Build and storage notes
+
+| Build | Android application ID |
+| --- | --- |
+| Standard, preview or production | `com.yourname.kodaplayer` |
+| Development | `com.yourname.kodaplayer.dev` |
+
+Keep the original ID and signing identity for an in-place update and use a compatible version code. Do not uninstall or clear the original app to solve an install error. A dev install does not migrate the original data.
+
+The current native build pins AsyncStorage 3.1.1 in the manifest and lockfile. Expo SDK 56 recommends 2.2.0, so `npx expo install --check` can warn. The app intentionally uses the legacy default store and the existing keys `user_playlists` and `LAST_PLAYED_SONG`. Test an upgrade with disposable data and a matching signing key before changing storage versions. An isolated dev install alone does not prove an in-place upgrade preserves data.
+
+The automated tests use a simulated player and storage. Physical gestures, calls, Bluetooth, background restrictions and real provider availability require a device. The native queue is filled in batches with up to 25 upcoming items. When JavaScript is suspended, only items already loaded are available until the app resumes.

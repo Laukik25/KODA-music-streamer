@@ -80,7 +80,7 @@ export const ContextMenu = ({ visible, song, onClose, onPlayNext, onAddToPlaylis
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
-  touchableBackdrop: { ...StyleSheet.absoluteFillObject },
+  touchableBackdrop: { ...StyleSheet.absoluteFill },
   sheet: { backgroundColor: '#111111', borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 25, paddingBottom: 50 },
   handle: { width: 40, height: 5, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 5, alignSelf: 'center', marginBottom: 25 },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },

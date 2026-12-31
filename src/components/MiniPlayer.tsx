@@ -1,15 +1,14 @@
-import React, { useRef, useEffect } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, Animated, PanResponder, Dimensions } from 'react-native';
+import React, { useRef } from 'react';
+import { View, Text, Image, TouchableOpacity, StyleSheet, Animated, PanResponder } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Song } from '../types';
 import { Theme } from '../theme';
 
-const { width } = Dimensions.get('window');
+import { singleSwipe } from '../utils/playerGesture';
 
 interface Props {
   activeSong: Song;
   isPlaying: boolean;
-  onSeek: (val: number) => void;
   onTogglePlay: () => void;
   onSkip: (dir: 'next' | 'prev') => void;
   accentColor: string;
@@ -19,38 +18,23 @@ interface Props {
 export const MiniPlayer = ({ activeSong, isPlaying, onTogglePlay, onSkip, accentColor, onPress }: Props) => {
   const translateX = useRef(new Animated.Value(0)).current;
 
-  const onSkipRef = useRef(onSkip);
-  useEffect(() => { onSkipRef.current = onSkip; }, [onSkip]);
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false, 
-      // THE FIX: Accurately checks for horizontal swiping movement to trigger skip
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return Math.abs(gestureState.dx) > 20 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy);
-      },
-      onPanResponderMove: (_, gestureState) => {
-        translateX.setValue(gestureState.dx);
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.dx > 60) {
-          Animated.timing(translateX, { toValue: width, duration: 200, useNativeDriver: true }).start(() => {
-            onSkipRef.current('prev');
-            translateX.setValue(-width);
-            Animated.spring(translateX, { toValue: 0, useNativeDriver: true }).start();
-          });
-        } else if (gestureState.dx < -60) {
-          Animated.timing(translateX, { toValue: -width, duration: 200, useNativeDriver: true }).start(() => {
-            onSkipRef.current('next');
-            translateX.setValue(width);
-            Animated.spring(translateX, { toValue: 0, useNativeDriver: true }).start();
-          });
-        } else {
-          Animated.spring(translateX, { toValue: 0, useNativeDriver: true, bounciness: 12 }).start();
-        }
-      }
-    })
-  ).current;
+  const callbacks = useRef({ onSkip, onPress });
+  callbacks.current = { onSkip, onPress };
+  const reset = () => Animated.spring(translateX, { toValue: 0, useNativeDriver: true }).start();
+  const panResponder = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy, numberActiveTouches }) =>
+      numberActiveTouches === 1 && (Math.abs(dx) > 20 || dy < -20),
+    onPanResponderMove: (_, { dx, dy }) => {
+      translateX.setValue(Math.abs(dx) > Math.abs(dy) ? dx : 0);
+    },
+    onPanResponderTerminate: reset,
+    onPanResponderRelease: (_, { dx, dy }) => {
+      reset();
+      const action = singleSwipe(dx, dy);
+      if (action === 'next' || action === 'prev') callbacks.current.onSkip(action);
+      else if (action === 'queue') callbacks.current.onPress();
+    },
+  })).current;
 
   return (
     <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
@@ -61,7 +45,7 @@ export const MiniPlayer = ({ activeSong, isPlaying, onTogglePlay, onSkip, accent
             <Text style={styles.title} numberOfLines={1}>{activeSong.title}</Text>
             <Text style={styles.artist} numberOfLines={1}>{activeSong.artist}</Text>
           </View>
-          <TouchableOpacity onPress={onTogglePlay} style={[styles.playBtn, { backgroundColor: accentColor }]} hitSlop={{top:15, bottom:15, left:15, right:15}}>
+          <TouchableOpacity accessibilityLabel={isPlaying ? "Pause" : "Play"} onPress={onTogglePlay} style={[styles.playBtn, { backgroundColor: accentColor }]} hitSlop={{top:15, bottom:15, left:15, right:15}}>
             <Ionicons name={isPlaying ? "pause" : "play"} size={22} color={Theme.colors.background} style={{ marginLeft: isPlaying ? 0 : 2 }} />
           </TouchableOpacity>
         </View>

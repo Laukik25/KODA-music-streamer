@@ -34,7 +34,7 @@ const SongRow = React.memo(({ item, context, onPlay, onLongPress }: any) => (
       <Ionicons name="ellipsis-horizontal" size={20} color={Theme.colors.textSecondary} />
     </TouchableOpacity>
   </TouchableOpacity>
-), (prev, next) => prev.item.id === next.item.id);
+));
 
 export const LibraryScreen = ({ playlists, viewingPlaylistId, setViewingPlaylistId, onPlaySong, onLongPressSong, accentColor, onImportPlaylist, onCreatePlaylist, onDeletePlaylist }: Props) => {
   
@@ -112,11 +112,11 @@ export const LibraryScreen = ({ playlists, viewingPlaylistId, setViewingPlaylist
         </View>
 
         <View style={styles.actionRow}>
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: accentColor }]} onPress={() => onPlaySong(activePlaylist.songs[0], activePlaylist.songs)}>
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: accentColor }]} disabled={!activePlaylist.songs.length} onPress={() => onPlaySong(activePlaylist.songs[0], activePlaylist.songs)}>
             <Ionicons name="play" size={20} color={Theme.colors.background} />
             <Text style={[styles.actionBtnText, { color: Theme.colors.background }]}>Play</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: Theme.colors.cardBackground }]} onPress={handleShufflePlay}>
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: Theme.colors.cardBackground }]} disabled={!activePlaylist.songs.length} onPress={handleShufflePlay}>
             <Ionicons name="shuffle" size={20} color={Theme.colors.textPrimary} />
             <Text style={styles.actionBtnText}>Shuffle</Text>
           </TouchableOpacity>
@@ -212,7 +212,7 @@ export const LibraryScreen = ({ playlists, viewingPlaylistId, setViewingPlaylist
       </View>
 
       {/* CREATE PLAYLIST MODAL */}
-      <Modal visible={showCreateModal} animationType="slide" transparent={true}>
+      <Modal onRequestClose={() => setShowCreateModal(false)} visible={showCreateModal} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeaderRow}>
@@ -242,7 +242,7 @@ export const LibraryScreen = ({ playlists, viewingPlaylistId, setViewingPlaylist
       </Modal>
 
       {/* IMPORTER MODAL */}
-      <Modal visible={showSettings} animationType="slide" transparent={true}>
+      <Modal onRequestClose={() => setShowSettings(false)} visible={showSettings} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeaderRow}>
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', paddingHorizontal: 20, gap: 15, marginBottom: 30 },
   actionBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: 12, gap: 8 },
   actionBtnText: { color: Theme.colors.textPrimary, fontSize: 16, fontWeight: '700' },
-  listContainer: { paddingHorizontal: 20, paddingBottom: 40 },
+  listContainer: { paddingHorizontal: 20, paddingBottom: 100 },
   songRow: { flexDirection: 'row', alignItems: 'center', height: 50, marginBottom: 16 },
   artwork: { width: 50, height: 50, borderRadius: 10, backgroundColor: Theme.colors.cardBackground },
   songInfo: { flex: 1, marginLeft: 14 },

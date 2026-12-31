@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, StyleSheet, BackHandler, Animated, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { createLibraryStore, toggleSong } from './src/services/LibraryStore';
 import { PlayerProvider, usePlayer } from './src/contexts/PlayerContext';
 import { Song, Playlist } from './src/types';
 import { MusicService } from './src/services/MusicService';
@@ -17,7 +18,7 @@ import { LibraryScreen } from './src/screens/LibraryScreen';
 import { FullScreenPlayer } from './src/screens/FullScreenPlayer';
 
 function MainApp() {
-  const { activeSong, activePlaylist, isPlaying, playSong, togglePlay, skip, playNext } = usePlayer();
+  const { activeSong, isPlaying, playSong, togglePlay, skip, playNext } = usePlayer();
 
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -36,57 +37,77 @@ function MainApp() {
   const uiLabAccent = Theme.colors.accent; 
   const appScale = useRef(new Animated.Value(0)).current;
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const saved = await AsyncStorage.getItem('user_playlists');
-        if (saved) setPlaylists(JSON.parse(saved));
-      } catch (e) {}
-    }
-    loadData();
-  }, []);
+  const library = useMemo(() => createLibraryStore(AsyncStorage, setPlaylists), []);
+  const searchId = useRef(0);
+  const [searched, setSearched] = useState(false);
+  const [recent, setRecent] = useState<Song[]>([]);
 
-  const savePlaylists = async (newList: Playlist[]) => {
-    setPlaylists(newList);
-    try { await AsyncStorage.setItem('user_playlists', JSON.stringify(newList)); } catch (e) {}
+  useEffect(() => {
+    library.load().catch(() => {
+      Alert.alert('Library unavailable', 'Your saved data has been left untouched. Restart KODA to retry.');
+    });
+  }, [library]);
+
+  useEffect(() => {
+    if (!activeSong) return;
+    setRecent(previous => [activeSong, ...previous.filter(s => s.id !== activeSong.id)].slice(0, 6));
+  }, [activeSong?.id]);
+
+  const savePlaylists = async (change: (current: Playlist[]) => Playlist[]) => {
+    try {
+      await library.update(change);
+      return true;
+    } catch {
+      Alert.alert('Library unchanged', 'Could not save playlists. Check free space and restart KODA if needed.');
+      return false;
+    }
   };
 
   const createNewPlaylist = async () => {
     if (!newPlaylistName.trim()) return;
-    const newPlaylist: Playlist = { id: String(Date.now()), name: newPlaylistName, songs: [] };
-    await savePlaylists([...playlists, newPlaylist]);
-    setNewPlaylistName('');
+    const newPlaylist = { id: String(Date.now()), name: newPlaylistName.trim(), songs: [] };
+    if (await savePlaylists(current => [...current, newPlaylist])) setNewPlaylistName('');
   };
 
   const togglePlaylistInclusion = async (playlistId: string) => {
-    if (!songToAdd) return;
-    const targetPlaylist = playlists.find(p => p.id === playlistId);
-    if (!targetPlaylist) return;
-    const isAlreadyIn = targetPlaylist.songs.some(s => s.id === songToAdd.id);
-    const updatedPlaylists = playlists.map(pl => 
-      pl.id === playlistId ? { ...pl, songs: isAlreadyIn ? pl.songs.filter(s => s.id !== songToAdd.id) : [songToAdd, ...pl.songs] } : pl
-    );
-    await savePlaylists(updatedPlaylists);
+    if (songToAdd) await savePlaylists(current => toggleSong(current, playlistId, songToAdd));
   };
 
   const handleToggleLike = async (song: Song) => {
-    const likedPlaylist = playlists.find(p => p.id === 'liked');
-    if (!likedPlaylist) return;
-    const isAlreadyLiked = likedPlaylist.songs.some(s => s.id === song.id);
-    const updatedPlaylists = playlists.map(pl => 
-      pl.id === 'liked' ? { ...pl, songs: isAlreadyLiked ? pl.songs.filter(s => s.id !== song.id) : [song, ...pl.songs] } : pl
-    );
-    await savePlaylists(updatedPlaylists);
+    await savePlaylists(current => toggleSong(current, 'liked', song));
+  };
+
+  const removeSong = (playlistId: string, songId: string) => {
+    void savePlaylists(current => current.map(playlist => playlist.id !== playlistId
+      ? playlist : { ...playlist, songs: playlist.songs.filter(song => song.id !== songId) }));
+  };
+
+  const changeQuery = (query: string) => {
+    searchId.current++;
+    setSearchQuery(query);
+    setSongs([]);
+    setSearched(false);
+    setLoading(false);
   };
 
   const handleSearch = async () => {
-    if (!searchQuery) return; 
+    const query = searchQuery.trim();
+    if (!query) return changeQuery('');
+    const id = ++searchId.current;
     setLoading(true);
+    setSearched(false);
+    setSongs([]);
     try {
-      const results = await MusicService.search(searchQuery);
-      setSongs(results);
-    } catch (error) {} 
-    finally { setLoading(false); }
+      const results = await MusicService.search(query);
+      if (id === searchId.current) setSongs(results);
+    } catch {
+      if (id === searchId.current) Alert.alert('Search unavailable', 'Check your connection and try again.');
+    } finally {
+      if (id === searchId.current) {
+        setLoading(false);
+        setSearched(true);
+      }
+    }
   };
 
   const handlePlayRoutine = async (query: string) => {
@@ -253,8 +274,7 @@ function MainApp() {
           songs: importedSongs,
         };
 
-        const updatedPlaylists = [newPlaylist, ...playlists];
-        await savePlaylists(updatedPlaylists);
+        if (!await savePlaylists(current => [newPlaylist, ...current])) return;
         
         Alert.alert("Success!", `Successfully imported ${importedSongs.length} tracks to "${playlistName}". Check your Library!`);
 
@@ -271,8 +291,7 @@ function MainApp() {
           name: "JioSaavn Import",
           songs: importedSongs,
         };
-        const updatedPlaylists = [newPlaylist, ...playlists];
-        await savePlaylists(updatedPlaylists);
+        if (!await savePlaylists(current => [newPlaylist, ...current])) return;
         Alert.alert("Success!", `Imported ${importedSongs.length} tracks. Check your Library!`);
       }
       
@@ -286,12 +305,11 @@ function MainApp() {
   const handleCreatePlaylistFromLibrary = async (name: string) => {
     if (!name.trim()) return;
     const newPlaylist: Playlist = { id: `local-${Date.now()}`, name, songs: [] };
-    await savePlaylists([newPlaylist, ...playlists]);
+    await savePlaylists(current => [newPlaylist, ...current]);
   };
 
   const handleDeletePlaylist = async (id: string) => {
-    const updated = playlists.filter(p => p.id !== id);
-    await savePlaylists(updated);
+    if (id !== 'liked') await savePlaylists(current => current.filter(p => p.id !== id));
   };
 
   useEffect(() => {
@@ -308,7 +326,7 @@ function MainApp() {
       if (isModalVisible) { setIsModalVisible(false); return true; }
       if (viewingPlaylistId) { setViewingPlaylistId(null); return true; }
       if (currentTab === 'library') { setCurrentTab('search'); return true; }
-      if (searchQuery.length > 0) { setSearchQuery(''); return true; }
+      if (searchQuery.length > 0) { changeQuery(''); return true; }
       return false; 
     };
     const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
@@ -324,7 +342,9 @@ function MainApp() {
           {currentTab === 'search' ? (
             <SearchScreen 
               searchQuery={searchQuery} 
-              setSearchQuery={setSearchQuery} 
+              setSearchQuery={changeQuery}
+              recent={recent}
+              searched={searched}
               onSearch={handleSearch} 
               loading={loading} 
               songs={songs} 
@@ -347,10 +367,7 @@ function MainApp() {
                 playSong(playlistSongs[startIndex], playlistSongs, false); 
               }} 
               onPlaySong={(song, list) => playSong(song, list, false)} 
-              onRemoveSong={(plId, sId) => { 
-                const updatedPlaylists = playlists.map(pl => pl.id === plId ? { ...pl, songs: pl.songs.filter(s => s.id !== sId) } : pl ); 
-                savePlaylists(updatedPlaylists); 
-              }} 
+              onRemoveSong={removeSong}
               onLongPressSong={setContextSong} 
               accentColor={uiLabAccent} 
               onImportPlaylist={handleImportPlaylist}
@@ -365,7 +382,6 @@ function MainApp() {
             <MiniPlayer 
               activeSong={activeSong} 
               isPlaying={isPlaying} 
-              onSeek={() => {}} 
               onTogglePlay={togglePlay} 
               onSkip={skip} 
               accentColor={uiLabAccent} 
@@ -403,10 +419,7 @@ function MainApp() {
         accentColor={uiLabAccent} 
         isLibraryView={currentTab === 'library' && viewingPlaylistId !== null} 
         onRemoveFromPlaylist={(song) => { 
-          if (viewingPlaylistId) { 
-            const updatedPlaylists = playlists.map(pl => pl.id === viewingPlaylistId ? { ...pl, songs: pl.songs.filter(s => s.id !== song.id) } : pl ); 
-            savePlaylists(updatedPlaylists); 
-          } 
+          if (viewingPlaylistId) removeSong(viewingPlaylistId, song.id);
         }} 
       />
       

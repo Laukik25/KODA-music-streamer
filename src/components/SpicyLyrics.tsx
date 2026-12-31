@@ -12,6 +12,7 @@ interface Props {
   lyrics: LyricLine[];
   lyricsLoading: boolean;
   position: number;
+  onSeek: (time: number) => void;
   isPlaying: boolean;
   accentColor: string;
   onClose: () => void;
@@ -19,18 +20,20 @@ interface Props {
   togglePlay: () => void;
 }
 
-export const SpicyLyrics = ({ activeSong, lyrics, lyricsLoading, position, isPlaying, accentColor, onClose, skip, togglePlay }: Props) => {
+export const SpicyLyrics = ({ activeSong, lyrics, lyricsLoading, position, onSeek, isPlaying, accentColor, onClose, skip, togglePlay }: Props) => {
   const flatListRef = useRef<FlatList>(null);
   const backgroundPulse = useRef(new Animated.Value(1)).current;
   const [manualScroll, setManualScroll] = useState(false);
 
   useEffect(() => {
-    Animated.loop(
+    const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(backgroundPulse, { toValue: 1.15, duration: 15000, useNativeDriver: true }),
         Animated.timing(backgroundPulse, { toValue: 1.0, duration: 15000, useNativeDriver: true })
       ])
-    ).start();
+    );
+    animation.start();
+    return () => animation.stop();
   }, []);
 
   const backgroundScale = backgroundPulse.interpolate({
@@ -63,11 +66,11 @@ export const SpicyLyrics = ({ activeSong, lyrics, lyricsLoading, position, isPla
     <View style={styles.container}>
       <Animated.Image 
         source={{ uri: activeSong.artwork || 'https://via.placeholder.com/500' }} 
-        style={[StyleSheet.absoluteFillObject, { opacity: 0.7, transform: [{ scale: backgroundScale }] }]} 
+        style={[StyleSheet.absoluteFill, { opacity: 0.7, transform: [{ scale: backgroundScale }] }]}
         blurRadius={90} 
       />
       {/* Deep overlay to make the lyrics pop elegantly */}
-      <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.7)' }]} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.7)' }]} />
 
       <View style={styles.lyricsHeader}>
         <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
@@ -100,13 +103,13 @@ export const SpicyLyrics = ({ activeSong, lyrics, lyricsLoading, position, isPla
                 const isActive = index === activeLyricIndex;
                 
                 return (
-                  <View style={styles.lyricLineBase}>
+                  <TouchableOpacity style={styles.lyricLineBase} onPress={() => { setManualScroll(false); onSeek(item.time); }}>
                     <Text 
                       style={isActive ? [styles.lyricActive, { textShadowColor: accentColor }] : styles.lyricInactive}
                     >
                       {item.text}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 );
               }}
             />
