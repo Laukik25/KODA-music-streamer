@@ -56,6 +56,7 @@ test('launcher checks the actual package, installs only when missing and starts 
     assert.equal(calls.filter(c => c[1] === 'install').length, alreadyInstalled ? 0 : 1);
     assert.equal(calls.at(-1)[0], 'development');
     assert.ok(calls.at(-1).includes('--localhost'));
+    assert.ok(!calls.at(-1).includes('--offline'), 'Expo allows only one host mode');
     assert.ok(calls.at(-1).includes('--android'));
   }
 });

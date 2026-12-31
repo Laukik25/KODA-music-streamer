@@ -40,10 +40,10 @@ function run() {
   console.log('Starting the USB development server. Leave this terminal open while testing.');
   const result = spawnSync(process.execPath, [
     require.resolve('expo/bin/cli'), 'start', '--dev-client', '--android', '--localhost',
-    '--port', '8097', '--max-workers', '2', '--offline',
+    '--port', '8097', '--max-workers', '2',
   ], {
     stdio: 'inherit',
-    env: { ...process.env, KODA_VARIANT: 'development' },
+    env: { ...process.env, KODA_VARIANT: 'development', EXPO_OFFLINE: '1' },
   });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
