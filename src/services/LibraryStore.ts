@@ -4,6 +4,7 @@ const key = 'user_playlists';
 
 interface Storage {
   getItem(key: string): Promise<string | null>;
+  removeItem?(key: string): Promise<void>;
   setItem(key: string, value: string): Promise<void>;
 }
 
@@ -53,6 +54,53 @@ export function toggleSong(list: Playlist[], playlistId: string, song: Song) {
   });
 }
 
+// Keep small libraries compatible. For larger ones, alternate chunk sets and publish
+// the pointer last so an interrupted write cannot replace the last readable version.
+const chunkSize = 400000;
+const prefix = 'KODA_PARTS_1:';
+const maxParts = 64;
+function parts(raw: string | null) {
+  if (!raw?.startsWith(prefix)) return null;
+  const [bank, count] = raw.slice(prefix.length).split(':');
+  const size = Number(count);
+  if (!['a', 'b'].includes(bank) || !Number.isInteger(size) || size < 1 || size > maxParts)
+    throw Error('Bad library pointer');
+  return { bank, size };
+}
+export async function loadRaw(storage: Storage, name: string) {
+  const value = await storage.getItem(name),
+    meta = parts(value);
+  if (!meta) return value;
+  const pieces: string[] = [];
+  for (let i = 0; i < meta.size; i++) {
+    const text = await storage.getItem(name + ':' + meta.bank + ':' + i);
+    if (!text) throw Error('Missing part');
+    pieces.push(text);
+  }
+  return pieces.join('');
+}
+async function persist(storage: Storage, name: string, raw: string) {
+  const previous = parts(await storage.getItem(name));
+  if (raw.length <= chunkSize) await storage.setItem(name, raw);
+  else {
+    if (raw.length > chunkSize * (maxParts - 1)) throw Error('Library too large');
+    const bank = previous?.bank === 'a' ? 'b' : 'a';
+    let count = 0;
+    for (let start = 0; start < raw.length; ) {
+      let end = Math.min(raw.length, start + chunkSize);
+      // A split surrogate pair is corrupted by the native storage bridge.
+      if (/[\uD800-\uDBFF]/.test(raw[end - 1])) end--;
+      await storage.setItem(name + ':' + bank + ':' + count++, raw.slice(start, end));
+      start = end;
+    }
+    await storage.setItem(name, prefix + bank + ':' + count);
+  }
+  if (previous && storage.removeItem) {
+    for (let i = 0; i < previous.size; i++)
+      await storage.removeItem(name + ':' + previous.bank + ':' + i).catch(() => {});
+  }
+}
+
 export function createLibraryStore(
   storage: Storage,
   onChange: (list: Playlist[]) => void,
@@ -62,7 +110,7 @@ export function createLibraryStore(
   let pending = Promise.resolve();
 
   async function load() {
-    list = readLibrary(await storage.getItem(key));
+    list = readLibrary(await loadRaw(storage, key));
     onChange(list);
   }
 
@@ -74,13 +122,10 @@ export function createLibraryStore(
       const next = change(list);
       const raw = JSON.stringify(next);
       readLibrary(raw);
-      // The legacy Android store must be able to read the complete row back.
-      if (encodeURIComponent(raw).replace(/%../g, 'x').length > 1900000)
-        throw Error('Playlists exceed local storage limit');
       if (autoBackup() && list.some(p => p.songs.length || p.id !== 'liked')) {
-        await storage.setItem('KODA_PREVIOUS_LIBRARY', JSON.stringify(list));
+        await persist(storage, 'KODA_PREVIOUS_LIBRARY', JSON.stringify(list));
       }
-      await storage.setItem(key, raw);
+      await persist(storage, key, raw);
       list = next;
       onChange(next);
     });

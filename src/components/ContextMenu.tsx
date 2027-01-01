@@ -8,8 +8,9 @@ import {
   Modal,
   Animated,
   Dimensions,
-  Image,
 } from 'react-native';
+import { Cover } from './MusicUI';
+import { usePrefs } from '../contexts/Preferences';
 import { Ionicons } from '@expo/vector-icons';
 import { Song } from '../types';
 import { Theme } from '../theme';
@@ -45,16 +46,25 @@ export const ContextMenu = ({
   isLibraryView,
   onRemoveFromPlaylist,
 }: Props) => {
+  const { runtime } = usePrefs();
   const translateY = useRef(new Animated.Value(height)).current;
 
   useEffect(() => {
+    if (!runtime.motion) {
+      translateY.setValue(visible ? 0 : height);
+      return;
+    }
     if (visible) {
       Animated.spring(translateY, { toValue: 0, useNativeDriver: true, tension: 60, friction: 12 }).start();
     }
-  }, [visible]);
+  }, [visible, runtime.motion]);
 
   const handleClose = () => {
-    Animated.timing(translateY, { toValue: height, duration: 250, useNativeDriver: true }).start(onClose);
+    Animated.timing(translateY, {
+      toValue: height,
+      duration: runtime.motion ? 250 : 0,
+      useNativeDriver: true,
+    }).start(onClose);
   };
 
   if (!song) return null;
@@ -69,7 +79,7 @@ export const ContextMenu = ({
             <View style={styles.handle} />
 
             <View style={styles.header}>
-              <Image source={{ uri: song.artwork }} style={styles.artwork} />
+              <Cover uri={song.artwork} size={50} accent={accentColor} />
               <View style={styles.headerText}>
                 <Text style={styles.title} numberOfLines={1}>
                   {song.title}
@@ -172,8 +182,7 @@ const styles = StyleSheet.create({
     marginBottom: 25,
   },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
-  artwork: { width: 50, height: 50, borderRadius: 10, marginRight: 15 },
-  headerText: { flex: 1 },
+  headerText: { flex: 1, marginLeft: 15 },
   title: { color: Theme.colors.textPrimary, fontSize: 18, fontWeight: 'bold' },
   artist: { color: Theme.colors.textSecondary, fontSize: 14 },
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.1)', marginBottom: 15 },

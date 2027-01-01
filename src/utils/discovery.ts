@@ -5,6 +5,9 @@ export type Heard = { song: Song; at: number };
 export function cleanSong(song: Song): Song {
   return {
     id: song.id,
+    ...(song.source === 'spotify' && { source: 'spotify' as const }),
+    ...(typeof song.catalogId === 'string' &&
+      /^[\w.-]{1,128}$/.test(song.catalogId) && { catalogId: song.catalogId }),
     title: song.title,
     artist: song.artist,
     artwork: /^https:\/\//i.test(song.artwork) ? song.artwork : '',
@@ -28,6 +31,7 @@ export function allowed(song: Song, p: Prefs) {
   return (
     !!song.id &&
     !p.blocked.includes(song.id) &&
+    (!song.catalogId || !p.blocked.includes(song.catalogId)) &&
     !artists(song).some(a => p.artists.includes(a)) &&
     !((p.mode === 'Family' || p.familyFilter) && (song.explicit || /\bexplicit\b/i.test(song.title)))
   );

@@ -1,3 +1,4 @@
+import { UpNext } from '../components/UpNext';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
@@ -44,7 +45,7 @@ interface Props {
 }
 
 export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onToggleLike }: Props) => {
-  const { activeSong, activePlaylist, isPlaying, togglePlay, skip, jumpTo, reorderQueue } = usePlayer();
+  const { activeSong, activePlaylist, isPlaying, togglePlay, skip } = usePlayer();
 
   const { p, update, pulse, runtime, active } = usePrefs();
   const [panel, setPanel] = useState<'tools' | 'sound' | null>(null);
@@ -61,13 +62,12 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
   const [repeatMode, setRepeatMode] = useState(RepeatMode.Off);
   const [isShuffle, setIsShuffle] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
+  const [closingQueue, keepQueue] = useState(false);
+  const closeQueue = React.useCallback(() => setShowQueue(false), []);
 
   const [showLyrics, setShowLyrics] = useState(false);
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [lyricsLoading, setLyricsLoading] = useState(false);
-
-  const [isEditing, setIsEditing] = useState(false);
-  const [anchoredSongId, setAnchoredSongId] = useState<string | null>(null);
 
   const [position, setPosition] = useState(0);
   const [trackDuration, setTrackDuration] = useState(seconds(activeSong?.duration));
@@ -96,7 +96,7 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
     let current = true;
     setLyrics([]);
     setLyricsLoading(true);
-    MusicService.getSyncedLyrics(activeSong.title, activeSong.artist, activeSong.id)
+    MusicService.getSyncedLyrics(activeSong.title, activeSong.artist, activeSong.catalogId ?? activeSong.id)
       .then(result => {
         if (current) setLyrics(result);
       })
@@ -112,7 +112,7 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
   }, [activeSong?.id, visible, showLyrics]);
 
   useEffect(() => {
-    if (!visible || !active || isSeeking) return;
+    if (!visible || !active || showQueue || isSeeking) return;
     const refresh = () => {
       const progress = TrackPlayer.getProgress();
       const duration = seconds(progress.duration) || seconds(activeSong?.duration);
@@ -128,6 +128,7 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
   }, [
     visible,
     active,
+    showQueue,
     isSeeking,
     isPlaying,
     activeSong?.id,
@@ -183,23 +184,30 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
         }).start();
     } else {
       setShowQueue(false);
-      setIsEditing(false);
       setShowLyrics(false);
       setPanel(null);
       setLocked(false);
       clearTimeout(hold.current);
       queueDragY.setValue(0);
-      setAnchoredSongId(null);
     }
   }, [visible]);
 
   useEffect(() => {
+    if (showQueue) {
+      queueDragY.setValue(0);
+      keepQueue(true);
+    }
     Animated.timing(queueTransition, {
       toValue: showQueue ? 1 : 0,
       duration: runtime.motion ? 300 : 0,
       useNativeDriver: true,
-    }).start();
-  }, [showQueue]);
+    }).start(({ finished }) => {
+      if (finished && !showQueue) {
+        keepQueue(false);
+        queueDragY.setValue(0);
+      }
+    });
+  }, [showQueue, runtime.motion]);
 
   const handleClose = () => {
     clearTimeout(hold.current);
@@ -231,22 +239,10 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
     setRepeatMode(next);
   };
 
-  const handleShuffleToggle = () => {
+  const handleShuffleToggle = React.useCallback(() => {
     TrackPlayer.setShuffleEnabled(!isShuffle);
     setIsShuffle(!isShuffle);
-  };
-
-  const handleQueueAction = (songId: string, action: 'top' | 'bottom' | 'anchor' | 'drop') => {
-    if (action === 'anchor') {
-      setAnchoredSongId(anchoredSongId === songId ? null : songId);
-    } else if (action === 'drop' && anchoredSongId) {
-      reorderQueue(anchoredSongId, 'move', songId);
-      setAnchoredSongId(null);
-    } else if (action === 'top' || action === 'bottom') {
-      reorderQueue(songId, action);
-      setAnchoredSongId(null);
-    }
-  };
+  }, [isShuffle]);
 
   const mainScale = queueTransition.interpolate({ inputRange: [0, 1], outputRange: [1, 0.88] });
   const mainOpacity = queueTransition.interpolate({ inputRange: [0, 1], outputRange: [1, 0.3] });
@@ -417,9 +413,6 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
       onPanResponderRelease: (_, gestureState) => {
         if (gestureState.dy > 120 || gestureState.vy > 0.6) {
           setShowQueue(false);
-          setIsEditing(false);
-          setAnchoredSongId(null);
-          setTimeout(() => queueDragY.setValue(0), 300);
         } else {
           Animated.spring(queueDragY, { toValue: 0, useNativeDriver: true }).start();
         }
@@ -428,13 +421,6 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
   ).current;
 
   if (!activeSong) return null;
-  const currentIndex = activePlaylist.findIndex(s => String(s.id) === String(activeSong?.id));
-  const upcomingSongs = isShuffle
-    ? activePlaylist.filter((_, i) => i !== currentIndex)
-    : currentIndex !== -1
-      ? activePlaylist.slice(currentIndex + 1)
-      : [];
-
   return (
     <Modal
       visible={visible}
@@ -447,8 +433,6 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
         else if (showLyrics) setShowLyrics(false);
         else if (showQueue) {
           setShowQueue(false);
-          setIsEditing(false);
-          setAnchoredSongId(null);
         } else handleClose();
       }}
     >
@@ -567,7 +551,7 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
                   style={styles.slider}
                   minimumValue={0}
                   maximumValue={trackDuration || 1}
-                  disabled={!trackDuration || currentIndex < 0}
+                  disabled={!trackDuration || !activePlaylist.length}
                   value={isSeeking ? seekVal : position}
                   onSlidingStart={val => {
                     seekTrack.current = activeSong.id;
@@ -668,115 +652,23 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
               <View style={styles.queueHeaderRow}>
                 <Text style={styles.queueHeaderTitle}>{isShuffle ? 'Queue' : 'Up Next'}</Text>
 
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  {!isShuffle && (
-                    <TouchableOpacity
-                      onPress={() => {
-                        setIsEditing(!isEditing);
-                        setAnchoredSongId(null);
-                      }}
-                      style={[styles.editBtn, isEditing && { backgroundColor: accentColor }]}
-                    >
-                      <Text style={[styles.editBtnText, isEditing && { color: Theme.colors.background }]}>
-                        {isEditing ? 'Done' : 'Edit'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity
-                    onPress={() => {
-                      setShowQueue(false);
-                      setIsEditing(false);
-                      setAnchoredSongId(null);
-                    }}
-                    style={styles.closeQueueBtn}
-                  >
-                    <Ionicons name="close-circle" size={32} color={Theme.colors.textSecondary} />
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity
+                  accessibilityLabel="Close Up Next"
+                  onPress={() => setShowQueue(false)}
+                  style={styles.closeQueueBtn}
+                >
+                  <Ionicons name="close-circle" size={32} color={Theme.colors.textSecondary} />
+                </TouchableOpacity>
               </View>
             </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 80 }}>
-              {upcomingSongs.length > 0 ? (
-                upcomingSongs.map((song, idx) => {
-                  const isAnchored = anchoredSongId === String(song.id);
-                  const isTarget = isEditing && anchoredSongId && !isAnchored;
-
-                  return (
-                    <View key={`${song.id}-${idx}`} style={styles.queueItemWrapper}>
-                      <TouchableOpacity
-                        disabled={isEditing}
-                        onPress={() => {
-                          jumpTo(song.id);
-                          setShowQueue(false);
-                        }}
-                        style={[styles.queueItemRow, isAnchored && { opacity: 0.5 }]}
-                      >
-                        <Image source={{ uri: song.artwork }} style={styles.queueArtwork} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.queueItemTitle} numberOfLines={1}>
-                            {song.title}
-                          </Text>
-                          <Text style={styles.queueItemArtist} numberOfLines={1}>
-                            {song.artist}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-
-                      {isEditing && (
-                        <View style={styles.editOverlay}>
-                          {!anchoredSongId ? (
-                            <>
-                              <TouchableOpacity
-                                style={styles.actionIconButton}
-                                onPress={() => handleQueueAction(String(song.id), 'top')}
-                              >
-                                <Ionicons name="push-outline" size={20} color={Theme.colors.textPrimary} />
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                style={styles.actionIconButton}
-                                onPress={() => handleQueueAction(String(song.id), 'bottom')}
-                              >
-                                <Ionicons
-                                  name="download-outline"
-                                  size={20}
-                                  color={Theme.colors.textPrimary}
-                                />
-                              </TouchableOpacity>
-                              <TouchableOpacity
-                                style={[styles.actionIconButton, { backgroundColor: accentColor }]}
-                                onPress={() => handleQueueAction(String(song.id), 'anchor')}
-                              >
-                                <Ionicons name="move" size={20} color={Theme.colors.background} />
-                              </TouchableOpacity>
-                            </>
-                          ) : isTarget ? (
-                            <TouchableOpacity
-                              style={styles.dropZoneBtn}
-                              onPress={() => handleQueueAction(String(song.id), 'drop')}
-                            >
-                              <Ionicons name="arrow-down" size={16} color={Theme.colors.background} />
-                              <Text style={styles.dropZoneText}>Drop</Text>
-                            </TouchableOpacity>
-                          ) : (
-                            <TouchableOpacity
-                              style={styles.cancelAnchorBtn}
-                              onPress={() => handleQueueAction(String(song.id), 'anchor')}
-                            >
-                              <Text style={styles.cancelAnchorText}>Cancel</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      )}
-                    </View>
-                  );
-                })
-              ) : (
-                <View style={styles.emptyQueueContainer}>
-                  <Text style={styles.queueEmptyText}>End of queue.</Text>
-                </View>
-              )}
-            </ScrollView>
+            {(showQueue || closingQueue) && (
+              <UpNext
+                accent={accentColor}
+                shuffle={isShuffle}
+                close={closeQueue}
+                disableShuffle={handleShuffleToggle}
+              />
+            )}
           </Animated.View>
 
           {panel && (
@@ -1025,57 +917,5 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: -0.5,
   },
-  editBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    marginRight: 15,
-  },
-  editBtnText: { color: Theme.colors.textPrimary, fontSize: 14, fontWeight: '700' },
   closeQueueBtn: { padding: 5, marginRight: -5 },
-  queueItemWrapper: { marginBottom: 16, position: 'relative' },
-  queueItemRow: { flexDirection: 'row', alignItems: 'center' },
-  queueArtwork: { width: 50, height: 50, borderRadius: 8, marginRight: 15, backgroundColor: '#111' },
-  queueItemTitle: { color: Theme.colors.textPrimary, fontSize: 16, fontWeight: '700' },
-  queueItemArtist: { color: Theme.colors.textSecondary, fontSize: 14, marginTop: 4 },
-  emptyQueueContainer: { alignItems: 'center', marginTop: 40 },
-  queueEmptyText: { color: Theme.colors.textSecondary, fontSize: 15, fontWeight: '600', marginTop: 10 },
-
-  editOverlay: {
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#0A0A0C',
-    paddingLeft: 10,
-  },
-  actionIconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  dropZoneBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#34C759',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    gap: 6,
-  },
-  dropZoneText: { color: '#000', fontSize: 13, fontWeight: '800' },
-  cancelAnchorBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: 'rgba(255,69,58,0.2)',
-    borderRadius: 20,
-  },
-  cancelAnchorText: { color: '#FF453A', fontSize: 13, fontWeight: '700' },
 });

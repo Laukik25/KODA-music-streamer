@@ -2,6 +2,27 @@
 
 Use KODA Dev for these checks. The standard app and its saved library stay separate. Use an internet connection and tracks you have permission to play. Automated tests use simulated data.
 
+## Version 1.1 checks
+
+Use a small test export, or create a JSON file with the following fictional entries. No music is required for the import checks.
+
+```json
+{"playlists":[{"name":"Demo","items":[{"track":{"trackName":"First","artistName":"Example"}},{"episode":{}},{"track":{"trackName":"Second","artistName":"Example"}},{"track":{"trackName":"First","artistName":"Example"}}]},{"name":"Empty","items":[]}]}
+```
+
+| Case | Action | Expected |
+|---|---|---|
+| I1 | Select the file through Library → Spotify, reorder lists and cancel | Three tracks and one skipped entry are reported. Nothing is saved |
+| I2 | Import twice, inspect both lists and restart | The order is First, Second, First. Duplicate list names get suffixes. Existing likes remain intact |
+| I3 | Import invalid JSON and an unrelated ZIP | Both fail without saving a partial batch |
+| I4 | Open Edit, choose a manual match for the second occurrence, pin, rename and export | Other occurrences stay independent. Pin and chosen match survive restore |
+| I5 | Choose an Account Data ZIP with multiple Playlist JSON files and YourLibrary | Preview orders files numerically. Saved tracks have their own list. Compare order with the files |
+| F1 | Type starbiy, accept the suggestion, then switch between Songs and Artists while typing | Starboy is suggested. Only the latest search can supply results |
+| F2 | Search Example in Artists, then search a title in Library | Artist matches show their tracks. Library filtering leaves saved order intact |
+| F3 | Test a long title with large Android text and reduced motion | Menus stay accessible. Tab transitions and artwork fades turn off |
+
+The optional JVM test `tests/SpotifyFilesTest.java` runs against the compiled Android Kotlin classes. After building, run `java -Dfile.encoding=UTF-8 -cp "android/app/build/tmp/kotlin-classes/debug;kotlin-stdlib.jar" tests/SpotifyFilesTest.java` on Windows, replacing the JAR name with the full path to the installed Kotlin standard library. It uses only synthetic ZIPs and files.
+
 ## Launch on a USB-connected phone
 
 The Android test APK runs by itself. You only need the laptop for installation and the optional playback monitor.
@@ -54,6 +75,8 @@ Use test playlists in KODA Dev. For listening checks choose audio you have permi
 | Q4 | Try Next at the final track with repeat off, then press play after it ends | No invented track or crash. Play can restart the last item |
 | Q5 | Cycle repeat through all, one, off and seek to the end each time | All wraps at queue end, one repeats the same item, off stops at queue end |
 | Q6 | Turn shuffle on, skip several times, reopen the player, then turn it off | Native shuffle is retained. Manual queue editing returns when off |
+| Q8 | Put a track beyond the preloaded window first, move it down, remove a pending track and clear during loading | Prepared tracks keep their order, the active song continues and late lookups do not repopulate the queue |
+| Q9 | Search a long queue, jump to a pending result and return to Up Next | The selected item plays on a successful lookup. Subsequent tracks stay in sequence |
 | Q7 | If available, play a playlist longer than 26 different tracks | In the foreground, later tracks load as the queue advances. Check background behavior separately |
 | T1 | Set 15 minutes, replace with 30, reopen the timer and cancel | Only one countdown exists. Cancel removes the active indicator |
 | T2 | Use a timed sleep with repeat enabled, lock the phone and wait | Playback pauses when the timer expires. The clock runs during pauses too |

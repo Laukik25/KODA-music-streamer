@@ -44,7 +44,7 @@ class KodaTools(private val ctx: ReactApplicationContext) : ReactContextBaseJava
 
     private val results = object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, result: Intent?) {
-            if (requestCode !in 4210..4213) return
+            if (requestCode !in 4210..4214) return
             val callback = pending ?: return
             val body = data
             pending = null
@@ -57,7 +57,18 @@ class KodaTools(private val ctx: ReactApplicationContext) : ReactContextBaseJava
             io.execute {
                 try {
                     val resolver = ctx.contentResolver
-                    if (requestCode == 4210 && body != null) {
+                    if (requestCode == 4214) {
+                        val files = Arguments.createArray()
+                        requireNotNull(resolver.openInputStream(uri)).use { input ->
+                            SpotifyFiles.read(input, ctx.cacheDir) { name, body ->
+                                files.pushMap(Arguments.createMap().apply {
+                                    putString("name", name)
+                                    putString("body", body)
+                                })
+                            }
+                        }
+                        callback.resolve(files)
+                    } else if (requestCode == 4210 && body != null) {
                         requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(body.toByteArray()) }
                         callback.resolve(true)
                     } else {
@@ -102,6 +113,8 @@ class KodaTools(private val ctx: ReactApplicationContext) : ReactContextBaseJava
     @ReactMethod fun exportLibrary(body: String, promise: Promise) = launch(
         Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("application/json").putExtra(Intent.EXTRA_TITLE, "KODA-library.json"), 4210, promise, body)
+    @ReactMethod fun pickSpotify(promise: Promise) = launch(
+        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4214, promise)
     @ReactMethod fun importLibrary(promise: Promise) = launch(
         Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4211, promise)
     @ReactMethod fun listen(promise: Promise) = launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)

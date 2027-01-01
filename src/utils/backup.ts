@@ -4,7 +4,12 @@ import { preferences, type Prefs } from './preferences';
 import type { Playlist, Song } from '../types';
 
 export function sanitizeLibrary(list: Playlist[]): Playlist[] {
-  return list.map(p => ({ id: p.id, name: p.name, songs: dedupe(p.songs).map(cleanSong) }));
+  return list.map(p => ({
+    id: p.id,
+    name: p.name,
+    ...(p.pinned === true && { pinned: true }),
+    songs: dedupe(p.songs).map(cleanSong),
+  }));
 }
 
 export function backup(list: Playlist[], prefs: Prefs) {

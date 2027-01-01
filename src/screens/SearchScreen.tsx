@@ -1,3 +1,5 @@
+import { Cover, Chip, IconButton, ui, Transition } from '../components/MusicUI';
+import { searchRows, suggest, vocabulary, artistSuggestions, type SearchMode } from '../utils/search';
 import { SwipeRow } from '../components/SwipeRow';
 import React from 'react';
 import {
@@ -5,7 +7,6 @@ import {
   Text,
   TextInput,
   FlatList,
-  Image,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -43,32 +44,43 @@ function showScreenOffHelp() {
 
 interface Props {
   searchQuery: string;
-  setSearchQuery: (query: string) => void;
+  setSearchQuery: (query: string, mode?: SearchMode) => void;
+  mode: SearchMode;
   onSearch: () => void;
   loading: boolean;
   songs: Song[];
+  local: Song[];
   recent: Song[];
   searched: boolean;
-  onPlaySong: (song: Song, context: Song[]) => void;
-  onOpenAddModal: (song: Song) => void;
+  onPlaySong: (song: Song, list: Song[]) => void;
   accentColor: string;
   onLongPressSong: (song: Song) => void;
-  onImportPlaylist?: (url: string) => void; // Link to the importer logic
 }
-
 export const SearchScreen = ({
   searchQuery,
   setSearchQuery,
+  mode = 'All',
   onSearch,
   loading,
   songs,
+  local = [],
   recent,
   searched,
   onPlaySong,
   accentColor,
   onLongPressSong,
-  onImportPlaylist,
 }: Props) => {
+  const link = /^https?:/i.test(searchQuery.trim());
+  const words = React.useMemo(() => vocabulary([...local, ...songs], mode), [local, songs, mode]);
+  const suggestion = link ? '' : suggest(searchQuery, words);
+  const rows = React.useMemo(
+    () => (link ? [] : searchRows(local, songs, searchQuery, mode)),
+    [link, local, songs, searchQuery, mode]
+  );
+  const artists = React.useMemo(
+    () => (mode === 'Songs' ? [] : artistSuggestions(rows, searchQuery)),
+    [mode, rows, searchQuery]
+  );
   const getGreeting = () => {
     const hour = new Date().getHours();
     if (hour >= 0 && hour < 5) return 'Good Night';
@@ -78,26 +90,15 @@ export const SearchScreen = ({
     return 'Good Night';
   };
 
-  const isUrl = searchQuery.trim().startsWith('http');
-
-  // Triggers the URL import process directly from the search bar
-  const handleRipAction = () => {
-    Keyboard.dismiss();
-    if (isUrl && onImportPlaylist) {
-      onImportPlaylist(searchQuery.trim());
-    }
-    setSearchQuery('');
-  };
-
   const renderTrack = ({ item }: { item: Song }) => (
     <SwipeRow song={item}>
       <TouchableOpacity
         style={styles.songRow}
-        onPress={() => onPlaySong(item, searchQuery ? songs : recent)}
+        onPress={() => onPlaySong(item, searchQuery.trim() ? rows : recent)}
         onLongPress={() => onLongPressSong(item)}
         delayLongPress={300}
       >
-        <Image source={{ uri: item.artwork, cache: 'force-cache' }} style={styles.artwork} />
+        <Cover uri={item.artwork} accent={accentColor} />
         <View style={styles.songInfo}>
           <Text style={styles.songTitle} numberOfLines={1}>
             {item.title}
@@ -115,30 +116,86 @@ export const SearchScreen = ({
 
   return (
     <View style={styles.container}>
-      <View
-        style={[
-          styles.searchContainer,
-          isUrl && { borderColor: accentColor, backgroundColor: 'rgba(255, 255, 255, 0.05)' },
-        ]}
-      >
-        <TouchableOpacity onPress={isUrl ? handleRipAction : onSearch} style={styles.searchIconBtn}>
-          <Ionicons
-            name={isUrl ? 'download-outline' : 'search'}
-            size={20}
-            color={isUrl ? accentColor : Theme.colors.textSecondary}
+      <View style={{ marginHorizontal: 20, marginVertical: 12, gap: 12 }}>
+        <View style={ui.field}>
+          <IconButton
+            icon={link ? 'download-outline' : 'search'}
+            color={accentColor}
+            label="Search"
+            press={() => {
+              Keyboard.dismiss();
+              onSearch();
+            }}
           />
-        </TouchableOpacity>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search for songs, movies, lyrics..."
-          placeholderTextColor="rgba(255,255,255,0.3)"
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          onSubmitEditing={isUrl ? handleRipAction : onSearch}
-        />
+          <TextInput
+            style={[ui.input, { paddingHorizontal: 0 }]}
+            placeholder={mode === 'Artists' ? 'Artist name' : 'Songs, artists and albums'}
+            placeholderTextColor="#9999a8"
+            value={searchQuery}
+            maxLength={350}
+            returnKeyType="search"
+            autoCorrect={false}
+            autoCapitalize="none"
+            onChangeText={v => setSearchQuery(v)}
+            onSubmitEditing={() => onSearch()}
+          />
+          {!!searchQuery && (
+            <IconButton icon="close-circle" label="Clear search" press={() => setSearchQuery('')} />
+          )}
+        </View>
+        <View style={[ui.row, { gap: 8 }]}>
+          {(['All', 'Songs', 'Artists'] as const).map(tag => (
+            <Chip
+              key={tag}
+              color={accentColor}
+              selected={mode === tag}
+              label={tag}
+              press={() => {
+                if (mode !== tag) setSearchQuery(searchQuery, tag);
+              }}
+            />
+          ))}
+          {loading && <ActivityIndicator color={accentColor} />}
+        </View>
+        {!!suggestion && (
+          <TouchableOpacity
+            style={[ui.row, { paddingVertical: 4, gap: 8 }]}
+            onPress={() => setSearchQuery(suggestion)}
+          >
+            <Ionicons name="sparkles-outline" size={17} color={accentColor} />
+            <Text style={ui.caption}>Did you mean</Text>
+            <Text style={[ui.title, { flex: 1, color: accentColor }]} numberOfLines={1}>
+              {suggestion}?
+            </Text>
+          </TouchableOpacity>
+        )}
+        {artists.length > 0 && (
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
+            {artists.map(name => (
+              <TouchableOpacity
+                key={name}
+                onPress={() => setSearchQuery(name, 'Artists')}
+                style={[
+                  ui.row,
+                  {
+                    marginRight: 10,
+                    borderRadius: 24,
+                    backgroundColor: accentColor + '1c',
+                    gap: 8,
+                    paddingVertical: 10,
+                    paddingHorizontal: 14,
+                  },
+                ]}
+              >
+                <Ionicons name="person" color={accentColor} size={16} />
+                <Text style={ui.title}>{name}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
       </View>
 
-      {searchQuery.length === 0 ? (
+      {!searchQuery.trim() ? (
         <ScrollView style={styles.dashboard} showsVerticalScrollIndicator={false}>
           <Text style={styles.greetingHeader}>{getGreeting()}</Text>
           {practiceEnabled && (
@@ -177,23 +234,29 @@ export const SearchScreen = ({
           </View>
         </ScrollView>
       ) : (
-        <FlatList
-          data={songs}
-          keyExtractor={(item, index) => `${item.id}-${index}`}
-          renderItem={renderTrack}
-          contentContainerStyle={styles.listContainer}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            loading ? (
-              <ActivityIndicator color={accentColor} />
-            ) : searched ? (
-              <Text style={styles.songArtist}>
-                No results. Check your connection or try another search.
-              </Text>
-            ) : null
-          }
-          keyboardDismissMode="on-drag"
-        />
+        <Transition scene={mode + (searched ? 'done' : 'typing')}>
+          <FlatList
+            data={rows}
+            keyboardShouldPersistTaps="handled"
+            keyExtractor={(item, index) => `${item.id}-${index}`}
+            renderItem={renderTrack}
+            contentContainerStyle={styles.listContainer}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              link ? (
+                <Text style={ui.caption}>
+                  For Spotify exports, open Library → Spotify. Submit a JioSaavn playlist link to import it
+                  here.
+                </Text>
+              ) : searched && !loading ? (
+                <Text style={styles.songArtist}>
+                  No results. Check your connection or try another search.
+                </Text>
+              ) : null
+            }
+            keyboardDismissMode="on-drag"
+          />
+        </Transition>
       )}
     </View>
   );
@@ -224,24 +287,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#111111',
-    marginHorizontal: 20,
-    marginTop: 10,
-    marginBottom: 30,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    height: 50,
-    borderWidth: 1,
-    borderColor: '#222222',
-  },
-  searchIconBtn: { marginRight: 12, padding: 4 },
-  searchInput: { flex: 1, color: Theme.colors.textPrimary, fontSize: 16, fontWeight: '500' },
   listContainer: { paddingHorizontal: 20, paddingBottom: 100 },
   songRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16, backgroundColor: 'transparent' },
-  artwork: { width: 50, height: 50, borderRadius: 8, backgroundColor: '#111' },
   songInfo: { flex: 1, marginLeft: 16 },
   songTitle: { color: Theme.colors.textPrimary, fontSize: 16, fontWeight: '700' },
   songArtist: { color: Theme.colors.textSecondary, fontSize: 14, marginTop: 4 },
@@ -253,7 +300,7 @@ const styles = StyleSheet.create({
     letterSpacing: -2,
     marginHorizontal: 20,
     marginTop: 10,
-    marginBottom: 50,
+    marginBottom: 26,
   },
   sectionHeader: {
     color: Theme.colors.textSecondary,

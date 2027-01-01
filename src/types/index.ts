@@ -7,10 +7,13 @@ export type Song = {
   duration?: number;
   language?: string;
   explicit?: boolean;
+  source?: 'spotify';
+  catalogId?: string;
 };
 
 export type Playlist = {
   id: string;
   name: string;
   songs: Song[];
+  pinned?: boolean;
 };

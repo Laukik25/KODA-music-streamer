@@ -23,6 +23,7 @@ export const tools = NativeModules.KodaTools as
       listen(): Promise<string | null>;
       authenticate(): Promise<boolean>;
       exportLibrary(body: string): Promise<boolean>;
+      pickSpotify(): Promise<{ name: string; body: string }[] | null>;
       importLibrary(): Promise<string | null>;
       cache(clear: boolean): Promise<number>;
     }

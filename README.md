@@ -1,58 +1,29 @@
-# KODA-music-streamer
-A full-stack React Native music streaming experiment featuring real-time encrypted audio decryption, multi-tier lyric synchronization, and paginated HTML scraping for cross-platform playlist imports. Built for educational and portfolio purposes only.
+# KODA for Android
 
+KODA is a personal React Native and Expo music player. Playback requires an internet connection. The app keeps playlists, settings and optional listening history on the device.
 
-# 🎵 React Native Audio & Integration Sandbox
+## Search, library and Up Next
 
-This project is a high-performance, cross-platform music streaming application built to demonstrate advanced full-stack systems integration, data scraping, cryptography, and native audio state management within a React Native environment. 
+- Use **All**, **Songs** or **Artists**. Tap a suggested spelling to run that search, or choose an artist chip to narrow the results. Suggestions use a small starter vocabulary, your library and catalog results. Private mode excludes listening history.
+- In **Library**, filter by playlist, song or artist. Pin favourite lists, switch between saved order, A–Z and size, and open **Edit** to rename or move songs. Long-press a playlist to shuffle it.
+- Swipe up on the player artwork to open **Up Next**. Tap a song to jump, or use its menu to put it next, move it or remove it. The search box appears for queues with more than 12 upcoming tracks. Clear affects only upcoming tracks. Turn native shuffle off for manual ordering.
+- Pending tracks still need an online lookup. Only a limited window is prepared ahead of playback. Android can suspend background loading. Queue recovery on a cold start is limited to 250 tracks.
 
-**⚠️ Disclaimer:** This project is an open-source experiment designed strictly for **Educational and Personal Portfolio Use Only**. It is not intended for commercial use or distribution. The application does not host, store, or distribute any copyrighted material. All data is retrieved dynamically via publicly accessible gateways to demonstrate API routing and web parsing techniques.
+## Spotify import
 
----
+1. Request **Account data** from [Spotify account privacy](https://www.spotify.com/account/privacy/). Keep the ZIP private. It can contain personal information unrelated to music.
+2. In **Library → Spotify → Choose file**, select the ZIP or an individual Playlist or YourLibrary JSON file. A shared playlist URL cannot provide this import.
+3. Choose the lists, arrange them with the arrows and confirm the import. **Saved** order shows the new playlists after existing ones, with pinned lists first. Saved tracks go to a separate **Spotify · Liked Songs** list. Duplicate playlist names receive a number.
+4. Play a list in order. Imported items keep the order supplied in the file, including repeated songs. Non-track and incomplete entries are counted and skipped. Spotify folder structure and account syncing are outside this import.
+5. KODA reads playlist and saved-track metadata locally. It sends track titles and artist names to the online catalog as playback queues them. No Spotify account credentials or audio files are imported. Availability varies by provider. To fix an unavailable or incorrect match, open **Edit → Choose match**, search and tap the preferred result. The replacement keeps its position.
 
-## 🧠 Full-Stack Architecture Highlights
+An import accepts up to 128 MB of compressed data and 16 MB of selected metadata, with at most 2,000 playlists and 40,000 tracks per batch. For larger exports, select extracted JSON files individually. The maximum portable KODA backup is 8 MB. The new multipart library format is for large local libraries. Export a backup before downgrading.
 
-While this is technically a client-side application, the data handling, security bypassing, and microservice-style routing built into the core logic mirror heavy backend systems engineering. 
+## Implementation
 
-### 1. Data Engineering & Security (The "Backend" Layer)
-*   **Encrypted Stream Routing:** Utilizes `crypto-js` to decrypt DES-encrypted media URLs in real-time before passing them to the native audio player.
-*   **Web Scraping & Firewall Bypassing:** Implements a headless extraction engine that disguises HTTP requests with Desktop user-agents. It parses raw HTML from Spotify's public web gateways to extract temporary access tokens and JSON state data, bypassing aggressive mobile API firewalls.
-*   **Paginated Data Extraction:** Features a multi-page asynchronous loop algorithm to bypass API rate limits and 100-item hard caps, successfully scraping and resolving playlists of over 600+ items.
-*   **Multi-Tier Fallback Engines:** The search and lyrics modules do not rely on a single point of failure. If the primary REST API fails or returns null, the engine dynamically waterfalls through 4 distinct fallback sources (e.g., LRCLIB, Saavn.dev) using fuzzy string matching and regex sanitization to guarantee a data return.
-
-### 2. Native Audio & State Management (The "Frontend" Layer)
-*   **Playback controls** use the native media session for Android transport commands. The UI refreshes the active item and queue on return to the foreground.
-*   **Centralized Context Architecture:** Replaces scattered prop-drilling with a robust `PlayerContext` that manages the global queue, active song states, and background fetching logic.
-*   **Local Persistence:** Implements a highly optimized CRUD interface over `AsyncStorage` for instantaneous library management (creating, appending, and deleting playlists) without requiring a cloud database.
-
----
-
-## 🛠 Tech Stack
-
-**Client & UI**
-*   React Native / Expo
-*   React Context API (Global State Management)
-*   Animated API (Interactive UI / Full-Screen Transitions)
-
-**Audio & Hardware**
-*   `@rntp/player` (background audio, lock-screen controls, native queueing)
-
-**Data, Networking & Security**
-*   `axios` & `fetch` (HTTP interceptors, custom headers)
-*   `crypto-js` (ECB mode decryption for media streams)
-*   RegEx & HTML Parsing (Token extraction from embedded DOM scripts)
-
----
-
-## 📦 App Components Breakdown
-
-*   **`MusicService.ts`**: The core data engine. Handles complex auto-complete resolution (separating album queries from direct track queries), lyrics fetching, and media decryption.
-*   **`PlayerContext.tsx`** connects the UI to the native player. **`PlayerService.ts`** manages queue operations, loading and cancellation.
-*   **`App.tsx` (Main Controller)**: Houses the persistent Library state, the Spotify DOM-scraping importer algorithm, and the root navigation structure.
-*   **`SearchScreen` / `LibraryScreen`**: The primary user interfaces featuring dynamic grid layouts, modal overlays, and memoized lists (`FlatList`) optimized for rendering hundreds of tracks without memory leaks.
-*   **`MiniPlayer` / `FullScreenPlayer`**: Responsive playback components that scale seamlessly using native animations.
-
----
+- `PlayerContext.tsx` connects the UI to the native Android media session. `PlayerService.ts` manages pending tracks, catalog matching, queue edits and cancellation.
+- `LibraryStore.ts` serializes edits and writes large libraries in chunks. `SpotifyFiles.kt` reads selected ZIP entries on a background thread. `spotify.ts` preserves the supplied order and assigns distinct IDs to repeated tracks.
+- `MusicService.ts` handles online catalog requests. `search.ts` ranks results and generates spelling suggestions.
 
 ## Android development
 

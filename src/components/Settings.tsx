@@ -18,7 +18,7 @@ import {
   Profile,
 } from '../utils/preferences';
 import { backup, restore, sanitizeLibrary } from '../utils/backup';
-import { readLibrary } from '../services/LibraryStore';
+import { loadRaw, readLibrary } from '../services/LibraryStore';
 import type { Playlist } from '../types';
 
 const pages = [
@@ -246,7 +246,7 @@ export function Settings({ page, open, lists, replace, repair }: Props) {
   async function restoreLibrary(body?: string) {
     try {
       if (body === undefined) {
-        const raw = await AsyncStorage.getItem('KODA_PREVIOUS_LIBRARY');
+        const raw = await loadRaw(AsyncStorage, 'KODA_PREVIOUS_LIBRARY');
         if (!raw) return Alert.alert('No previous library saved');
         body = backup(readLibrary(raw), p);
       }

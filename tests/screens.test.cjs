@@ -13,7 +13,7 @@ let p=preferences({});
 let updates=[];
 const usePrefs=()=>({p,device:{route:'Speaker',online:true,battery:35},runtime:policy(p,35,false),
   update:patch=>updates.push(patch),heard:[],pulse:no,active:true,timer:0});
-const usePlayer=()=>({activeSong:fixture,activePlaylist:[fixture],isPlaying:true,skip:no,playSong:no,togglePlay:no});
+const usePlayer=()=>({activeSong:fixture,activePlaylist:[fixture],waiting:[],skipped:0,isPlaying:true,skip:no,playSong:no,togglePlay:no});
 const react={
   createElement:(type,props,...children)=>({type,props:{...props,children}}),
   Fragment:'Fragment',useEffect:no,useRef:current=>({current}),useMemo:fn=>fn(),useCallback:fn=>fn,
@@ -35,7 +35,7 @@ const modules={
   '../contexts/Preferences':{usePrefs},'../contexts/PlayerContext':{usePlayer},
   '../services/MusicService':{},'../services/testTracks':{practiceEnabled:false},'../theme':{Theme:{colors:{}}},
 };
-for (const path of ['utils/preferences','utils/discovery','utils/taps','utils/words','utils/backup',
+for (const path of ['utils/search','utils/spotify','utils/preferences','utils/discovery','utils/taps','utils/words','utils/backup',
   'utils/timeFormat','utils/playerGesture','utils/testClip','services/LibraryStore']){
   modules['../'+path]=require('../.test-build/'+path);
 }
@@ -54,6 +54,10 @@ function component(path) {
 }
 const {Settings}=component('components/Settings');
 component('components/SwipeRow');
+component('components/MusicUI');
+const {UpNext}=component('components/UpNext');
+component('components/SpotifyImport');
+const {LibraryScreen}=component('screens/LibraryScreen');
 component('components/SleepTimer');
 component('components/Artwork');
 const {SpicyLyrics}=component('components/SpicyLyrics');
@@ -112,4 +116,38 @@ test('active word is highlighted and taps account for the per-song offset',()=>{
   assert.equal(current.props.children[0],'word');
   current.props.onPress();
   assert.equal(seek,2.5);
+});
+test('artist filter renders artist suggestions and matching tracks',()=>{
+  const view=render(SearchScreen({recent:[],songs:[fixture],local:[],mode:'Artists',searchQuery:'Demo',accentColor:'#ff3355'}));
+  assert.ok(view.text.includes('Example'));
+  assert.ok(view.text.includes('Artists'));
+  assert.ok(view.text.includes('Demo'));
+});
+test('typo suggestion tap replaces only the mistyped word',()=>{
+  let value;
+  const view=render(SearchScreen({recent:[],songs:[],searchQuery:'starbiy',accentColor:'#ff3355',setSearchQuery:t=>value=t}));
+  assert.ok(view.text.includes('Starboy'));
+  const button=view.nodes.find(n=>n.type==='TouchableOpacity' && n.props.children.some(c=>c?.props?.children?.includes('Did you mean')));
+  button.props.onPress();
+  assert.equal(value,'Starboy');
+});
+test('library landing, missing playlist and imported single list have functional first renders',()=>{
+  const imported={id:'sp-1',name:'Saved',songs:[{...fixture,source:'spotify'}]};
+  for(const id of [null,'deleted','sp-1']){
+    const view=render(LibraryScreen({playlists:[...lists,imported],viewingPlaylistId:id,accentColor:'#ff3355',setViewingPlaylistId:no}));
+    assert.ok(view.text.includes('Saved'));
+    assert.ok(view.text.includes(id==='sp-1'?'Play in order':'Spotify'));
+  }
+});
+test('Up Next renders prepared and pending items and calls jump on the selected track',()=>{
+  let selected=null;
+  const saved=modules['../contexts/PlayerContext'].usePlayer;
+  modules['../contexts/PlayerContext'].usePlayer=()=>({...saved(),activePlaylist:[fixture,{...fixture,id:'two',title:'Ready'}],waiting:[{...fixture,id:'three',title:'Later'}],jumpTo:id=>selected=id});
+  try {
+    const view=render(UpNext({accent:'#ff3355',close:no,disableShuffle:no,shuffle:false}));
+    assert.ok(view.text.includes('Ready') && view.text.includes('Later') && view.text.includes('Pending'));
+    const row=view.nodes.find(n=>n.type==='Pressable'&&n.props.children.some(c=>c?.props?.children?.some(t=>t?.props?.children?.includes('Later'))));
+    row.props.onPress();
+    assert.equal(selected,'three');
+  }finally{modules['../contexts/PlayerContext'].usePlayer=saved;}
 });

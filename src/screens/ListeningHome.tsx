@@ -1,5 +1,7 @@
+import { suggest, vocabulary } from '../utils/search';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Cover } from '../components/MusicUI';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import TrackPlayer from '@rntp/player';
@@ -62,7 +64,7 @@ export function ListeningHome({ lists, search, open, expand, settings, accent }:
     setBusy(true);
     try {
       const rows = similar
-        ? await MusicService.getRecommendations(similar.id)
+        ? await MusicService.getRecommendations(similar.catalogId ?? similar.id)
         : await MusicService.search(term);
       if (token !== generation.current) return;
       setNewSongs(rows.filter(r => allowed(r, p)));
@@ -113,7 +115,13 @@ export function ListeningHome({ lists, search, open, expand, settings, accent }:
         if (isPlaying !== ['play', 'resume'].includes(result)) togglePlay();
         return;
       }
-      const rows = await MusicService.search(result.replace(/^(play|search for|search) /, ''));
+      const query = result.replace(/^(play|search for|search) /, '');
+      const fixed = suggest(
+        query,
+        vocabulary([...liked, ...(p.privateMode ? [] : heard.map(h => h.song))], 'All')
+      );
+      const original = await MusicService.search(query);
+      const rows = original.length || !fixed ? original : await MusicService.search(fixed);
       start(rows.filter(s => allowed(s, p)));
     } catch {
       Alert.alert('Voice search unavailable', 'Check the speech service on your device.');
@@ -128,15 +136,7 @@ export function ListeningHome({ lists, search, open, expand, settings, accent }:
         onLongPress={() => open(song)}
         onPress={() => void playSong(song, rows)}
       >
-        <Image
-          source={{ uri: song.artwork }}
-          style={{
-            width: p.compact ? 42 : 52,
-            height: p.compact ? 42 : 52,
-            borderRadius: 9,
-            backgroundColor: '#222',
-          }}
-        />
+        <Cover uri={song.artwork} size={p.compact ? 42 : 52} accent={accent} />
         <View style={{ flex: 1, marginHorizontal: 9 }}>
           <Text style={[s.label, { fontSize: big ? 19 : 16 }]} numberOfLines={1}>
             {song.title}

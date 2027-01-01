@@ -14,6 +14,10 @@ import { createQueue, songFromItem } from '../services/PlayerService';
 interface PlayerContextType {
   activeSong: Song | null;
   activePlaylist: Song[];
+  waiting: Song[];
+  skipped: number;
+  removeUpcoming: (id?: string) => void;
+  retryQueue: () => void;
   isPlaying: boolean;
   playSong: (song: Song, contextList: Song[], fromSearch?: boolean) => Promise<void>;
   togglePlay: () => void;
@@ -73,6 +77,8 @@ export function PlayerProvider({ children }: Props) {
 function ReadyPlayer({ children }: Props) {
   const [activeSong, setActiveSong] = useState<Song | null>(null);
   const [activePlaylist, setActivePlaylist] = useState<Song[]>([]);
+  const [waiting, setWaiting] = useState<Song[]>([]);
+  const [skipped, setSkipped] = useState(0);
   const playing = useIsPlaying();
   const state = usePlaybackState();
   const [bufferingPlay, setBufferingPlay] = useState(false);
@@ -96,6 +102,10 @@ function ReadyPlayer({ children }: Props) {
           : MusicService,
         reportError,
         {
+          changed: (rows, count) => {
+            setWaiting(rows);
+            setSkipped(count);
+          },
           ahead: () => live.current.runtime.ahead,
           allow: song => allowed(song, live.current.p),
           radio: rows => {
@@ -159,7 +169,13 @@ function ReadyPlayer({ children }: Props) {
       if (live.current.p.privateMode || !live.current.p.resume) return;
       const item = TrackPlayer.getActiveMediaItem();
       if (!item?.mediaId) return;
-      const queueItems = [...TrackPlayer.getQueue().map(songFromItem), ...queue.remaining()];
+      const index = TrackPlayer.getActiveMediaItemIndex() ?? 0;
+      const queueItems = [
+        ...TrackPlayer.getQueue()
+          .slice(index, index + 250)
+          .map(songFromItem),
+        ...queue.remaining(250),
+      ];
       const data = snapshot(queueItems, item.mediaId, TrackPlayer.getProgress().position);
       if (data) void AsyncStorage.setItem('KODA_QUEUE_V1', JSON.stringify(data)).catch(() => {});
     };
@@ -172,7 +188,7 @@ function ReadyPlayer({ children }: Props) {
       clearInterval(id);
       sub.remove();
     };
-  }, [queue, p.resume, p.privateMode, playing, activeSong?.id, activePlaylist]);
+  }, [queue, p.resume, p.privateMode, playing, activeSong?.id, activePlaylist, waiting]);
 
   useEffect(() => {
     let mounted = true;
@@ -327,17 +343,26 @@ function ReadyPlayer({ children }: Props) {
     (id: string) =>
       control(() => {
         const index = TrackPlayer.getQueue().findIndex(item => item.mediaId === id);
-        if (index < 0) return;
+        if (index < 0) {
+          const rows = queue.remaining();
+          const song = rows.find(row => row.id === id);
+          if (song) void queue.select(song, rows, false, 0, false);
+          return;
+        }
         TrackPlayer.skipToIndex(index);
         TrackPlayer.play();
       }),
-    []
+    [queue]
   );
 
   const value = useMemo<PlayerContextType>(
     () => ({
       activeSong,
       activePlaylist,
+      waiting,
+      skipped,
+      retryQueue: () => void queue.refill(),
+      removeUpcoming: id => control(() => queue.remove(id)),
       isPlaying,
       playSong,
       togglePlay,
@@ -346,7 +371,7 @@ function ReadyPlayer({ children }: Props) {
       playNext: song => (allowed(song, live.current.p) ? queue.playNext(song) : Promise.resolve()),
       reorderQueue: (id, action, targetId) => control(() => queue.reorder(id, action, targetId)),
     }),
-    [activeSong, activePlaylist, isPlaying, playSong, togglePlay, skip, jumpTo, queue]
+    [activeSong, activePlaylist, waiting, skipped, isPlaying, playSong, togglePlay, skip, jumpTo, queue]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
