@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "skipLibCheck": true,
+    "strict": true,
+    "rootDir": "../src",
+    "outDir": "../.test-build"
+  },
+  "include": [
+    "../src/utils/*.ts",
+    "../src/services/PlayerService.ts",
+    "../src/services/LibraryStore.ts"
+  ]
+}

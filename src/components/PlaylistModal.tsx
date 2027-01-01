@@ -19,7 +19,7 @@ export const PlaylistModal = ({
   visible, songToAdd, playlists, newPlaylistName, 
   setNewPlaylistName, onClose, onCreatePlaylist, onTogglePlaylist 
 }: Props) => (
-  <Modal visible={visible} transparent={true} animationType="slide">
+  <Modal onRequestClose={onClose} visible={visible} transparent={true} animationType="slide">
     <View style={styles.modalOverlay}>
       <View style={styles.modalContent}>
         <View style={styles.modalHeader}>
@@ -64,12 +64,12 @@ export const PlaylistModal = ({
 
 const styles = StyleSheet.create({
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: Theme.colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 25, paddingBottom: 40, borderWidth: 1, borderColor: Theme.colors.border },
+  modalContent: { backgroundColor: Theme.colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 25, paddingBottom: 40, borderWidth: 1, borderColor: Theme.colors.cardBorder },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 25 },
   modalTitle: { color: Theme.colors.textPrimary, fontSize: 20, fontWeight: 'bold' },
   createPlaylistRow: { flexDirection: 'row', marginBottom: 25 },
-  createInput: { flex: 1, backgroundColor: Theme.colors.surface, color: Theme.colors.textPrimary, padding: 14, borderRadius: 12, marginRight: 12, borderWidth: 1, borderColor: Theme.colors.border },
+  createInput: { flex: 1, backgroundColor: Theme.colors.cardBackground, color: Theme.colors.textPrimary, padding: 14, borderRadius: 12, marginRight: 12, borderWidth: 1, borderColor: Theme.colors.cardBorder },
   createBtn: { backgroundColor: Theme.colors.accent, width: 52, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  modalPlaylistRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: Theme.colors.border },
+  modalPlaylistRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: Theme.colors.cardBorder },
   modalPlaylistName: { color: Theme.colors.textPrimary, fontSize: 16, marginLeft: 15 },
 });

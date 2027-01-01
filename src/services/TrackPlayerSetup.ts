@@ -1,13 +1,23 @@
-import TrackPlayer from '@rntp/player';
+import TrackPlayer, { PlayerCommand } from '@rntp/player';
 
-export const setupPlayer = async () => {
-  try {
-    await TrackPlayer.setupPlayer({
+let initialized = false;
+
+export function setupPlayer() {
+  if (!initialized) {
+    TrackPlayer.setupPlayer({
       contentType: 'music',
       handleAudioBecomingNoisy: true,
-      android: { wakeMode: 'network' },
+      audioMixing: 'exclusive',
+      android: { wakeMode: 'network', taskRemovedBehavior: 'continue' },
     });
-  } catch (error) {
-    console.log('Player is already running.');
+    initialized = true;
   }
-};
+
+  TrackPlayer.setCommands({
+    handling: 'native',
+    capabilities: [
+      PlayerCommand.PlayPause, PlayerCommand.Previous, PlayerCommand.Next,
+      PlayerCommand.Seek, PlayerCommand.Stop,
+    ],
+  });
+}

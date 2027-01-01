@@ -1,0 +1,6 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/koda_background" android:padding="8dp">
+<TextView android:id="@+id/koda_title" android:layout_width="0dp" android:layout_height="match_parent" android:gravity="center_vertical" android:layout_weight="1" android:maxLines="2" android:ellipsize="end" android:paddingStart="8dp" android:text="KODA" android:textColor="#FFFFFF" android:textSize="15sp"/>
+<ImageButton android:id="@+id/koda_prev" android:layout_width="48dp" android:layout_height="48dp" android:background="#00000000" android:tint="#FFFFFF" android:src="@android:drawable/ic_media_previous" android:contentDescription="Previous"/>
+<ImageButton android:id="@+id/koda_toggle" android:layout_width="48dp" android:layout_height="48dp" android:background="#00000000" android:tint="#FF5779" android:src="@android:drawable/ic_media_play" android:contentDescription="Play or pause"/>
+<ImageButton android:id="@+id/koda_next" android:layout_width="48dp" android:layout_height="48dp" android:background="#00000000" android:tint="#FFFFFF" android:src="@android:drawable/ic_media_next" android:contentDescription="Next"/>
+</LinearLayout>

@@ -1,10 +1,6 @@
+// @ts-check
 import { registerRootComponent } from 'expo';
-import TrackPlayer from '@rntp/player';
 import App from './App';
-import { PlaybackService } from './src/services/PlaybackService';
 
-// Register the main application
+// RNTP 5 handles the media session natively, including when JS is suspended.
 registerRootComponent(App);
-
-// Register the background audio service
-TrackPlayer.registerPlaybackService(() => PlaybackService);

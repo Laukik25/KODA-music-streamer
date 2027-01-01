@@ -29,7 +29,7 @@ export const SongRow = ({ song, onPress, onAction, actionIcon }: Props) => (
 const styles = StyleSheet.create({
   songRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginBottom: 12 },
   rowTouchable: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  rowArtwork: { width: 48, height: 48, borderRadius: 6, backgroundColor: Theme.colors.surface },
+  rowArtwork: { width: 48, height: 48, borderRadius: 6, backgroundColor: Theme.colors.cardBackground },
   rowInfo: { marginLeft: 15, flex: 1 },
   rowTitle: { color: Theme.colors.textPrimary, fontSize: 15, fontWeight: '600' },
   rowArtist: { color: Theme.colors.textSecondary, fontSize: 13, marginTop: 4 },

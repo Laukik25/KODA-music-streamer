@@ -1,3 +1,6 @@
+import { parseTimedLines } from '../utils/words';
+import type {SearchMode} from '../utils/search';
+import {discover,songSearch,artistProfile,latestAlbums,moreSongs,albumTracks,tracks,type Artist} from '../utils/catalog';
 import axios from 'axios';
 import CryptoJS from 'crypto-js';
 
@@ -8,6 +11,8 @@ export interface Song {
   artist: string;
   artwork: string;
   duration: number;
+  language?: string;
+  explicit?: boolean;
 }
 
 export interface LyricLine {
@@ -37,9 +42,9 @@ class MusicService {
     }
   }
 
-  private static async fetchJSON(url: string) {
+  private static async fetchJSON(url: string,signal?:AbortSignal) {
     try {
-      const response = await axios.get(url);
+      const response = await axios.get(url,{timeout:9000,signal});
       let data = response.data;
       if (typeof data === 'string') {
         const firstBrace = data.indexOf('{');
@@ -97,98 +102,40 @@ class MusicService {
 
   private static parseLRC(lrc: string): LyricLine[] {
     if (!lrc || typeof lrc !== 'string') return [];
-    const lines = lrc.split('\n');
-    const synced: LyricLine[] = [];
-    const regex = /\[(\d{2}):(\d{2}\.\d{2})\](.*)/;
-    let lastTime = -1;
-
-    for (const line of lines) {
-      const match = line.match(regex);
-      if (match) {
-        const mins = parseInt(match[1], 10);
-        const secs = parseFloat(match[2]);
-        const time = mins * 60 + secs;
-        let text = match[3].split('/')[0].split('|')[0].trim();
-        
-        if (text) {
-          if (Math.abs(time - lastTime) < 0.1) continue; 
-          synced.push({ time, text });
-          lastTime = time;
-        }
-      }
-    }
-    return synced;
+    return parseTimedLines(lrc);
   }
 
-  // --- PERFECTED SEARCH LOGIC (Movies AND English Singles Work!) ---
-  static async search(query: string): Promise<Song[]> {
-    const cleanQuery = String(query || '').trim();
-    const lowerQuery = cleanQuery.toLowerCase();
-    const preferredLanguages = ['hindi', 'marathi', 'english'];
-    let autoData: any = null;
-
-    try {
-      autoData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=autocomplete.get&query=${encodeURIComponent(cleanQuery)}&_format=json&ctx=web6dot0`);
-      const topMatch = autoData?.topmatch?.data?.[0];
-
-      // 1. Artist Override
-      if (topMatch?.type === 'artist') {
-        const artistData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&artistId=${topMatch.id}&n_song=50&_format=json&ctx=web6dot0`);
-        if (artistData?.topSongs) return this.formatSongs(artistData.topSongs);
-      }
-
-      // 2. THE MOVIE/ALBUM OVERRIDE (EXACTLY AS IT WAS 4 PROMPTS AGO)
-      // This aggressively fetches the movie album (like "3 Idiots" or "Bahubali").
-      // It bypasses ONLY if JioSaavn explicitly flags the search term as a single track (like "Starboy").
-      if (topMatch?.type !== 'song' && autoData?.albums?.data?.length > 0) {
-        const bestAlbum = autoData.albums.data.find((a: any) =>
-           String(a.title || '').toLowerCase() === lowerQuery && preferredLanguages.includes((String(a.language || '')).toLowerCase())
-        ) || autoData.albums.data.find((a: any) => preferredLanguages.includes((String(a.language || '')).toLowerCase())) || autoData.albums.data[0];
-
-        if (bestAlbum) {
-           const aData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&albumid=${bestAlbum.id}&_format=json&ctx=web6dot0`);
-           if (aData?.list || aData?.songs) {
-              const rawSongs = aData.list || aData.songs;
-              if (rawSongs.length > 0) return this.formatSongs(rawSongs);
-           }
-        }
-      }
-
-      // 3. Playlist Override
-      if (autoData?.playlists?.data?.length > 0 && /(playlist|mix|mashup)/i.test(lowerQuery)) {
-        const pData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=playlist.getDetails&listid=${autoData.playlists.data[0].id}&_format=json&ctx=web6dot0`);
-        if (pData?.list || pData?.songs) return this.formatSongs(pData.list || pData.songs);
-      }
-
-      // 4. THE ENGLISH SINGLE FALLBACK
-      // If the user searches a Western track ("Starboy", "Shape of You"), it directly grabs the song matches here!
-      if (autoData?.songs?.data?.length > 0) {
-        return this.formatSongs(autoData.songs.data);
-      }
-
-    } catch (e) {}
-
-    // 5. Global Deep Search (Safety net)
-    try {
-      const searchData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(cleanQuery)}&n=50&p=1&_format=json&ctx=web6dot0`);
-      if (searchData?.results?.length > 0) {
-        return this.formatSongs(searchData.results);
-      }
-    } catch (e) {}
-
-    return [];
+  static async lookup(query:string,mode:SearchMode='All',signal?:AbortSignal,onArtists?:(rows:Artist[])=>void) {
+    let received=false,attempted=false;
+    const result=await discover(async url=>{
+      if(signal?.aborted)return null;
+      attempted=true;
+      const body=await this.fetchJSON(url,signal);
+      if(body&&typeof body==='object'&&!body.error)received=true;
+      return body;
+    },query,mode,onArtists);
+    return {...result,unavailable:attempted&&!received};
   }
-
+  static async search(query:string,mode:SearchMode='All'):Promise<Song[]> {
+    return (await this.lookup(query,mode)).songs;
+  }
+  static searchTracks(query:string):Promise<Song[]> {
+    return songSearch(url=>this.fetchJSON(url),query);
+  }
+  static profile(artist:Artist){
+    return artistProfile(url=>this.fetchJSON(url),artist);
+  }
+  static releases(artist:Artist){
+    return latestAlbums(url=>this.fetchJSON(url),artist);
+  }
+  static artistPage(artist:Artist,page:number){
+    return moreSongs(url=>this.fetchJSON(url),artist,page);
+  }
+  static album(id:string){
+    return albumTracks(url=>this.fetchJSON(url),id);
+  }
   private static formatSongs(rawList: any[]): Song[] {
-    if (!rawList || !Array.isArray(rawList)) return [];
-    return rawList.map((song: any) => ({
-      id: String(song.id || ''),
-      title: MusicService.cleanText(song.song || song.title || 'Unknown Title'),
-      artist: MusicService.cleanText(song.primary_artists || song.subtitle || song.singers || 'Unknown Artist'),
-      artwork: String(song.image || 'https://via.placeholder.com/150').replace('150x150', '500x500'),
-      url: '', 
-      duration: 0,
-    }));
+    return tracks(rawList);
   }
 
   static async getSongDetails(songId: string): Promise<Song | null> {
@@ -204,6 +151,8 @@ class MusicService {
         id: String(songData.id || songId),
         title: MusicService.cleanText(songData.song || songData.title || 'Unknown Title'),
         artist: MusicService.cleanText(songData.primary_artists || songData.subtitle || songData.singers || 'Unknown Artist'),
+        language: String(songData.language || ''),
+        explicit: /^(true|1)$/i.test(String(songData.explicit_content ?? songData.explicitContent ?? false)),
         artwork: String(songData.image || 'https://via.placeholder.com/150').replace('150x150', '500x500'),
         url: this.decryptAudioUrl(encryptedUrl),
         duration: Number(rawDuration) || 0,
@@ -221,6 +170,8 @@ class MusicService {
         id: String(songData.id || ''),
         title: MusicService.cleanText(songData.song || songData.title || 'Unknown Title'),
         artist: MusicService.cleanText(songData.primary_artists || songData.subtitle || songData.singers || 'Unknown Artist'),
+        language: String(songData.language || ''),
+        explicit: /^(true|1)$/i.test(String(songData.explicit_content ?? songData.explicitContent ?? false)),
         artwork: String(songData.image || 'https://via.placeholder.com/150').replace('150x150', '500x500'),
         url: '', 
         duration: Number(songData.duration || 0)
@@ -235,65 +186,11 @@ class MusicService {
     return text.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#039;/g, "'");
   }
 
-  private static async searchDirectTrack(query: string): Promise<Song | null> {
-    try {
-      const searchData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&n=3&p=1&_format=json&ctx=web6dot0`);
-      if (searchData?.results?.length > 0) {
-        return this.formatSongs([searchData.results[0]])[0];
-      }
-    } catch (e) {}
-    return null;
-  }
-
-  static async importWebPlaylist(url: string): Promise<Song[]> {
-    const cleanUrl = String(url || '').trim();
-
-    try {
-      if (cleanUrl.includes('spotify.com/playlist')) {
-        const playlistIdMatch = cleanUrl.match(/playlist\/([a-zA-Z0-9]+)/);
-        if (!playlistIdMatch) return [];
-        const playlistId = playlistIdMatch[1];
-
-        const tokenRes = await axios.get('https://open.spotify.com/get_access_token?reason=transport&productType=web_player');
-        const token = tokenRes.data?.accessToken;
-        if (!token) throw new Error("Token failed");
-
-        const res = await axios.get(`https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=50`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-
-        if (!res.data || !res.data.items) return [];
-
-        const trackQueries = res.data.items
-          .filter((item: any) => item.track)
-          .map((item: any) => `${item.track.name} ${item.track.artists[0]?.name || ''}`.trim());
-
-        const mappedSongs: Song[] = [];
-        const chunkSize = 5; 
-        
-        for (let i = 0; i < trackQueries.length; i += chunkSize) {
-          const chunk = trackQueries.slice(i, i + chunkSize);
-          const chunkResults = await Promise.all(
-            chunk.map(async (query: string) => {
-              return await this.searchDirectTrack(query);
-            })
-          );
-          
-          chunkResults.forEach(song => { if (song) mappedSongs.push(song); });
-        }
-        return mappedSongs;
-      } 
-      else if (cleanUrl.includes('jiosaavn.com')) {
-        const tokenMatch = cleanUrl.match(/(?:list|playlist|featured)\/.*\/([^/]+)$/);
-        if (tokenMatch) {
-           const pData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=webapi.get&token=${tokenMatch[1]}&type=playlist&_format=json&ctx=web6dot0`);
-           if (pData?.list || pData?.songs) return this.formatSongs(pData.list || pData.songs);
-        }
-      }
-    } catch (error) {
-      console.log("Importer Error:", error);
-    }
-    return [];
+  static async importWebPlaylist(url:string):Promise<Song[]> {
+    const match = url.trim().match(/^https:\/\/(?:www\.)?jiosaavn\.com\/(?:list|playlist|featured)\/[^?#]+\/([\w,-]+)\/?(?:[?#].*)?$/i);
+    if(!match)return [];
+    const data = await this.fetchJSON('https://www.jiosaavn.com/api.php?__call=webapi.get&token='+encodeURIComponent(match[1])+'&type=playlist&_format=json&ctx=web6dot0');
+    return this.formatSongs(data?.list || data?.songs);
   }
 }
 

@@ -4,9 +4,13 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "expo start",
-    "android": "expo run:android"
+    "test": "tsc -p tests/tsconfig.json && node --test tests/*.test.cjs",
+    "typecheck": "tsc --noEmit",
+    "phone:watch": "node scripts/watch-playback.cjs",
+    "phone:build": "node scripts/build-phone.cjs",
+    "phone": "node scripts/phone.cjs",
+    "start": "node scripts/dev.cjs start --dev-client",
+    "android": "node scripts/dev.cjs run:android"
   },
   "keywords": [],
   "author": "",
@@ -14,7 +18,7 @@
   "type": "commonjs",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
-    "@react-native-async-storage/async-storage": "^3.1.1",
+    "@react-native-async-storage/async-storage": "3.1.1",
     "@react-native-community/slider": "5.2.0",
     "@rntp/player": "^5.6.0",
     "axios": "^1.18.1",
