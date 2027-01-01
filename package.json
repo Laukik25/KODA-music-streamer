@@ -6,6 +6,8 @@
   "scripts": {
     "test": "tsc -p tests/tsconfig.json && node --test tests/*.test.cjs",
     "typecheck": "tsc --noEmit",
+    "phone:watch": "node scripts/watch-playback.cjs",
+    "phone:build": "node scripts/build-phone.cjs",
     "phone": "node scripts/phone.cjs",
     "start": "node scripts/dev.cjs start --dev-client",
     "android": "node scripts/dev.cjs run:android"

@@ -4,7 +4,7 @@ import TrackPlayer, { Event, PlaybackState, useIsPlaying, usePlaybackState } fro
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Song } from '../types';
 import { MusicService } from '../services/MusicService';
-import { resolveTestTrack } from '../services/testTracks';
+import { practiceEnabled, resolveTestTrack } from '../services/testTracks';
 import { setupPlayer } from '../services/TrackPlayerSetup';
 import { createQueue, songFromItem } from '../services/PlayerService';
 
@@ -71,7 +71,7 @@ function ReadyPlayer({ children }: Props) {
   const state = usePlaybackState();
   const [bufferingPlay, setBufferingPlay] = useState(false);
   const isPlaying = playing || (state === PlaybackState.Buffering && bufferingPlay);
-  const queue = useMemo(() => createQueue(TrackPlayer, __DEV__ ? {
+  const queue = useMemo(() => createQueue(TrackPlayer, practiceEnabled ? {
     getSongDetails: async id => resolveTestTrack(id) ?? MusicService.getSongDetails(id),
     getRecommendations: id => MusicService.getRecommendations(id),
     search: query => MusicService.search(query),

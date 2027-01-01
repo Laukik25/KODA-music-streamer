@@ -56,7 +56,7 @@ While this is technically a client-side application, the data handling, security
 
 ## Android development
 
-The native media session uses `@rntp/player` 5.6. Build KODA Dev on an Android device with USB debugging enabled. Expo Go lacks this native module.
+The native media session uses `@rntp/player` 5.6. Build an ARM64 test APK with Node 22.13+ or 24, JDK 17 and Android SDK 36. Connect one authorized phone for the final command.
 
 ```sh
 git clone https://github.com/Laukik25/KODA-music-streamer.git
@@ -64,9 +64,12 @@ cd KODA-music-streamer
 npm ci
 npm run typecheck
 npm test
-npm run android
+npm run phone:build
+npm run phone
 ```
 
-On subsequent launches with a built debug APK, use `npm run phone`. KODA Dev stores its library separately from KODA. Tap **Test playback controls** to start three silent clips and check the timer, two-finger swipes, queue and lock-screen controls.
+**KODA Dev** installs separately from KODA. Its APK contains the JS bundle so the phone can run without a development server. On the search home screen, tap **Test playback controls** to start three silent clips. **Screen-off controls** explains the OxygenOS gesture setting.
 
-See the [Android test guide](TESTING.md) for requirements, the OxygenOS gesture setting, storage compatibility and the full checklist.
+To observe play and pause with the phone locked, leave USB connected and run `npm run phone:watch`. For live editing through Metro, use `npm run android` instead.
+
+See the [Android test guide](TESTING.md) for setup, storage compatibility and the device checklist.

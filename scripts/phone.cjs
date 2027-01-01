@@ -1,19 +1,19 @@
-// One USB-connected device. Inspect the APK itself before any install.
-const { execFileSync, spawnSync } = require('node:child_process');
+// This is an installable ARM64 development build. Never replace the release app.
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 
 const devId = require('../app.json').expo.android.package + '.dev';
-const apk = path.resolve('android/app/build/outputs/apk/debug/app-debug.apk');
+const apk = path.resolve('android/app/build/outputs/apk/phone/KODA-Dev.apk');
 
 function exec(program, ...args) {
-  return execFileSync(program, args, { encoding: 'utf8', windowsHide: true }).trim();
+  return execFileSync(program, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 4 * 1024 * 1024 }).trim();
 }
 
 function checkApk() {
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
   if (!sdk) throw new Error('Set ANDROID_HOME to your Android SDK directory.');
-  if (!fs.existsSync(apk)) throw new Error('No debug APK yet. See TESTING.md for build steps.');
+  if (!fs.existsSync(apk)) throw new Error('No standalone APK yet. Run npm run phone:build first.');
   const dir = path.join(sdk, 'build-tools');
   const binaries = fs.readdirSync(dir).sort().reverse().map(v =>
     path.join(dir, v, process.platform === 'win32' ? 'aapt.exe' : 'aapt'));
@@ -22,31 +22,36 @@ function checkApk() {
   const info = exec(aapt, 'dump', 'badging', apk);
   const id = info.match(/^package: name='([^']+)'/m)?.[1];
   if (id !== devId) throw new Error('Refusing unexpected APK. Expected ' + devId);
-  console.log('Verified test package ' + id);
+  const activity = info.match(/^launchable-activity: name='([^']+)'/m)?.[1];
+  if (activity !== devId + '.MainActivity') throw new Error('Unexpected launch activity.');
+  const entries = exec(aapt, 'list', apk).split(/\r?\n/);
+  if (!entries.includes('assets/index.android.bundle')) {
+    throw new Error('This APK requires Metro. Run npm run phone:build to embed the app.');
+  }
+  const manifest = exec(aapt, 'dump', 'xmltree', apk, 'AndroidManifest.xml');
+  if (/expo\.modules\.devlauncher/i.test(manifest) || !manifest.includes('TrackPlayerPlaybackService')) {
+    throw new Error('Wrong launcher or missing playback service. Rebuild KODA Dev.');
+  }
+  console.log('Verified standalone KODA Dev (' + devId + ')');
+  return activity;
 }
 
 function run() {
-  checkApk();
+  const activity = checkApk();
   if (process.argv.includes('--check')) return;
   const devices = exec('adb', 'devices').split(/\r?\n/).filter(line => /\t/.test(line));
   if (devices.length !== 1 || !devices[0].endsWith('\tdevice')) {
-    throw new Error('Connect one phone, unlock it and approve USB debugging on your laptop.');
+    throw new Error('Connect one phone, unlock it and approve USB debugging for this laptop.');
   }
-  const installed = exec('adb', 'shell', 'pm', 'list', 'packages', devId);
-  if (!installed.split(/\r?\n/).includes('package:' + devId)) {
-    console.log('Installing KODA Dev beside your regular app...');
-    console.log(exec('adb', 'install', '-t', apk));
-  }
-  console.log('Starting the USB development server. Leave this terminal open while testing.');
-  const result = spawnSync(process.execPath, [
-    require.resolve('expo/bin/cli'), 'start', '--dev-client', '--android', '--localhost',
-    '--port', '8097', '--max-workers', '2',
-  ], {
-    stdio: 'inherit',
-    env: { ...process.env, KODA_VARIANT: 'development', EXPO_OFFLINE: '1' },
-  });
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
+
+  // Always update the test package. An existing install may still be the old Metro client.
+  console.log('Installing KODA Dev. Approve the update on your phone if asked.');
+  const result = exec('adb', 'install', '-r', '-t', apk);
+  if (!/^Success\s*$/m.test(result)) throw new Error(result || 'Android did not confirm installation.');
+  const launch = exec('adb', 'shell', 'am', 'start', '-W', '-n', devId + '/' + activity);
+  if (!/^Status: ok\s*$/m.test(launch)) throw new Error(launch || 'Could not start KODA Dev.');
+  if (process.argv.includes('--watch')) return require('./watch-playback.cjs').watch();
+  console.log('KODA Dev launched. You can unplug the phone. Tap Test playback controls to begin.');
 }
 
 try {

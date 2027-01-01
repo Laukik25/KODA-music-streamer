@@ -1,9 +1,27 @@
 import React from 'react';
-import { View, Text, TextInput, FlatList, Image, TouchableOpacity, StyleSheet, ScrollView, Keyboard, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, FlatList, Image, TouchableOpacity, StyleSheet, ScrollView, Keyboard, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Song } from '../types';
-import { testTracks } from '../services/testTracks';
+import { practiceEnabled, testTracks } from '../services/testTracks';
 import { Theme } from '../theme';
+
+function showScreenOffHelp() {
+  Alert.alert(
+    'Control music while locked',
+    'Start playback in KODA. On the lit lock screen, use the media card.\n\n' +
+    'On OnePlus, search Settings for “Screen-off gestures” and enable “Music control” if available. ' +
+    'With the display off, draw || with two fingers to pause or resume, < for previous or > for next.\n\n' +
+    'If the option is missing, use your headset controls.',
+    [
+      { text: 'Close', style: 'cancel' },
+      { text: 'Open settings', onPress: () => {
+        Linking.sendIntent('android.settings.SETTINGS').catch(() => {
+          Alert.alert('Open Settings', 'Search for Screen-off gestures in the Settings app.');
+        });
+      } },
+    ],
+  );
+}
 
 interface Props {
   searchQuery: string;
@@ -75,7 +93,7 @@ export const SearchScreen = ({ searchQuery, setSearchQuery, onSearch, loading, s
       {searchQuery.length === 0 ? (
         <ScrollView style={styles.dashboard} showsVerticalScrollIndicator={false}>
           <Text style={styles.greetingHeader}>{getGreeting()}</Text>
-          {__DEV__ && (
+          {practiceEnabled && (
             <TouchableOpacity style={styles.testCard} accessibilityRole="button" onPress={() => {
               const tracks = testTracks();
               onPlaySong(tracks[0], tracks);
@@ -86,6 +104,13 @@ export const SearchScreen = ({ searchQuery, setSearchQuery, onSearch, loading, s
                 <Text style={styles.songArtist}>3 silent tracks · Watch the timer</Text>
               </View>
               <Ionicons name="play" size={22} color={accentColor} />
+            </TouchableOpacity>
+          )}
+          {Platform.OS === 'android' && (
+            <TouchableOpacity accessibilityRole="button" style={styles.remoteHelp} onPress={showScreenOffHelp}>
+              <Ionicons name="phone-portrait-outline" size={20} color={Theme.colors.textSecondary} />
+              <Text style={styles.remoteText}>Screen-off controls</Text>
+              <Ionicons name="chevron-forward" size={16} color={Theme.colors.textSecondary} />
             </TouchableOpacity>
           )}
           <Text style={styles.sectionHeader}>RECENTLY PLAYED</Text>
@@ -113,6 +138,8 @@ export const SearchScreen = ({ searchQuery, setSearchQuery, onSearch, loading, s
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000000' },
+  remoteHelp: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 20, paddingVertical: 12, marginBottom: 18 },
+  remoteText: { flex: 1, color: Theme.colors.textSecondary, fontSize: 15, fontWeight: '500', marginHorizontal: 10 },
   testCard: { marginHorizontal: 20, marginBottom: 30, padding: 16, borderRadius: 16, backgroundColor: Theme.colors.cardBackground, flexDirection: 'row', alignItems: 'center' },
   searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#111111', marginHorizontal: 20, marginTop: 10, marginBottom: 30, borderRadius: 12, paddingHorizontal: 16, height: 50, borderWidth: 1, borderColor: '#222222' },
   searchIconBtn: { marginRight: 12, padding: 4 },

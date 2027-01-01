@@ -5,6 +5,7 @@ module.exports = ({ config }) => {
   return {
     ...config,
     name: config.name + ' Dev',
+    plugins: [...(config.plugins ?? []), './plugins/withPhoneBuild'],
     android: { ...config.android, package: config.android.package + '.dev' },
   };
 };

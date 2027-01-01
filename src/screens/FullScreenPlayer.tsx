@@ -9,6 +9,7 @@ import TrackPlayer, { RepeatMode } from '@rntp/player';
 import { Theme } from '../theme';
 import { usePlayer } from '../contexts/PlayerContext';
 import { MusicService, LyricLine } from '../services/MusicService';
+import { practiceEnabled } from '../services/testTracks';
 import { testClipIndex } from '../utils/testClip';
 import { SleepTimer } from '../components/SleepTimer';
 import { artworkGesture } from '../utils/playerGesture';
@@ -55,7 +56,7 @@ export const FullScreenPlayer = ({ visible, onClose, accentColor, isLiked, onTog
 
   useEffect(() => {
     if (!visible || !showLyrics || !activeSong) return;
-    if (__DEV__ && testClipIndex(activeSong.id) >= 0) {
+    if (practiceEnabled && testClipIndex(activeSong.id) >= 0) {
       setLyrics([0, 5, 10].map(time => ({ time, text: 'Seek to ' + time + ' seconds' })));
       setLyricsLoading(false);
       return;

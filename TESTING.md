@@ -4,11 +4,22 @@ Use KODA Dev for these checks. The standard app and its saved library stay separ
 
 ## Launch on a USB-connected phone
 
-With a development APK already built in this checkout, unlock your phone, approve USB debugging for your own laptop, and run `npm run phone` from the project root. This checks the APK's actual package with Android Build Tools, requires one authorized device, installs KODA Dev only if missing, and starts Expo over USB. Keep the terminal open. Stop with Ctrl+C after testing. You can turn USB debugging off afterward.
+The Android test APK runs by itself. You only need the laptop for installation and the optional playback monitor.
 
-From a fresh checkout use Node 22.13+ or 24, JDK 17, Android SDK 36 with platform-tools on PATH, and ANDROID_HOME set. Run `npm ci`, `npm run typecheck`, `npm test`, then `npm run android` to generate, build and launch the dev client. For a build without installation, use `node scripts/dev.cjs prebuild -p android --no-install`, then run `./gradlew :app:assembleDebug` from android with KODA_VARIANT set to development. On Windows use `.\gradlew.bat`. Expo Go cannot load this native player.
+1. From a fresh checkout, use Node 22.13+ or 24, JDK 17, Android SDK 36 with platform-tools on PATH and ANDROID_HOME set. Run `npm ci`, `npm run typecheck`, `npm test`, then `npm run phone:build`. The build generates an ARM64 APK at `android/app/build/outputs/apk/phone/KODA-Dev.apk`. Skip this step if that APK is already built for the current code.
+2. Connect just the test phone, unlock it and approve USB debugging for your own laptop. Close any older Expo terminal with Ctrl+C. Run `npm run phone` from the project root. Approve the KODA Dev update on the phone if requested. The script checks the package name, main activity, embedded JS bundle and playback service before it installs with `adb install -r`. It then opens KODA Dev directly.
+3. You can unplug after launch. If you see an Expo server picker or an error about `127.0.0.1:8097`, you opened the old dev client. Make sure the update succeeded and open **KODA Dev**. Do not uninstall the standard app. If the signature is incompatible, stop and check which signing key was used for the existing development install.
 
-If a generated android folder already exists, check its applicationId before building. Use a fresh checkout for a different variant so no local native customizations are overwritten. The phone script reuses an installed dev client for JS changes. Rebuild the dev client when native dependencies change.
+For a live screen-off check, use `npm run phone -- --watch` during installation, or `npm run phone:watch` to watch the already-installed app. Keep the USB cable attached for this optional check. The monitor prints changes in KODA Dev's Android media-session state for up to two minutes. It reads no audio, sends no playback commands and saves no logs. Stop it with Ctrl+C. Manufacturers may format the diagnostic output differently.
+
+The first time you start playback, look for **PLAYING**. Turn the screen off and try the two-finger gesture twice with a few seconds between swipes. Watch for **PAUSED** and then **PLAYING** on the laptop without waking or unlocking the phone. If it stays on **WAITING FOR KODA DEV**, make sure you used the test app and check the media card as described below.
+
+### Developer workflow
+
+- Run `npm run phone -- --check` to inspect an already-built phone APK without contacting a device.
+- Run `npm run phone:build` again when you change the app. Only the phone build enables practice controls in an embedded JS bundle. It uses the same development package and debug key as a local dev client. The normal production build keeps the original application ID and does not display test tracks.
+- For live editing, `npm run android` installs the regular Metro client in place of the standalone test build. This mode needs the laptop and Expo. Run `npm run phone` to restore the standalone test APK.
+- If a generated Android folder targets another package, use a fresh checkout for KODA Dev. The build script refuses to prebuild over a different application ID. Expo Go cannot load the native player.
 
 ## First five minutes
 
@@ -52,7 +63,7 @@ Use test playlists in KODA Dev. For listening checks choose audio you have permi
 | L4 | Cancel a deletion, then delete only a disposable playlist | Cancel preserves it. Delete removes only that list. Liked Songs remains |
 | S1 | Submit spaces, a nonsense search, and two different searches rapidly | No empty request. A clear empty state appears. Old results never replace a newer query |
 | S2 | Switch tracks while lyrics load. Try untimed or unavailable lyrics | No lines from the old song remain. Missing lyrics leave playback usable |
-| S3 | Disable data and Wi-Fi during a remote lookup, then restore them and retry | No false playing state or phantom queue entries. The local silent test still works over USB |
+| S3 | Disable data and Wi-Fi during a remote lookup, then restore them and retry | No false playing state or phantom queue entries. The local silent test still works without a cable |
 | H1 | Disconnect Bluetooth or wired headphones during playback | Check for pause before audio moves to the speaker |
 | H2 | Take a call or let a navigation prompt interrupt playback, then return | No simultaneous streams. Play/pause reflects actual audio focus |
 | H3 | Leave the app playing in the background and reopen it after a track change | Title, controls and progress reflect the native queue |
