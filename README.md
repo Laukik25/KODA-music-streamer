@@ -68,8 +68,17 @@ npm run phone:build
 npm run phone
 ```
 
-**KODA Dev** installs separately from KODA. Its APK contains the JS bundle so the phone can run without a development server. On the search home screen, tap **Test playback controls** to start three silent clips. **Screen-off controls** explains the OxygenOS gesture setting.
+**KODA Dev** installs alongside KODA. The APK contains its own app bundle and needs an internet connection for playback. It has no download library. Do not replace or clear an existing KODA installation.
 
-To observe play and pause with the phone locked, leave USB connected and run `npm run phone:watch`. For live editing through Metro, use `npm run android` instead.
+### Using the Android player
 
-See the [Android test guide](TESTING.md) for setup, storage compatibility and the device checklist.
+- **Home** offers a daily mix, recent and forgotten favourites, mood search, voice commands and listening modes. Search for a track and like it to seed the mix. Swipe right on a row to play it next.
+- **Player** supports double taps on either side for ten-second jumps, a double tap in the centre for likes, and a vertical two-finger gesture for play and pause. Hold the artwork for A–B looping, speed, volume and touch lock. Remap gestures in Settings.
+- **Lyrics** use supplied word timestamps or estimate word positions between timed lines. The timing badge distinguishes them. Adjust the per-song delay and font size in the lyrics panel. Plain text remains readable without invented timings.
+- **Settings** includes sound profiles for Bluetooth, wired audio and speakers. Dynamics processing depends on Android's effects support. Crossfade is optional and uses a second stream near a transition. Adaptive bitrate applies only when the stream offers multiple qualities.
+- **Library & privacy** exports JSON using the Android file picker. Backups contain playlist and preference data, so store them privately. They exclude audio, playback URLs, recent listening and device lock state. The previous library copy provides one-step undo.
+- Add **KODA controls** from the Android widget picker or **KODA favourites** from the Quick Settings editor. OxygenOS handles screen-off gestures separately.
+
+Run `npm run phone:watch` to observe the KODA Dev media session over USB. For live editing use `npm run android`. The debug APK is for development. Review dependency and content permissions and use a private release signing key before distributing builds.
+
+See [TESTING.md](TESTING.md) for the device checklist and the native integration details.

@@ -10,20 +10,35 @@ interface Storage {
 function validSong(value: unknown): value is Song {
   if (!value || typeof value !== 'object') return false;
   const song = value as Partial<Song>;
-  return typeof song.id === 'string' && !!song.id.trim()
-    && typeof song.title === 'string' && typeof song.artist === 'string';
+  return (
+    typeof song.id === 'string' &&
+    !!song.id.trim() &&
+    typeof song.title === 'string' &&
+    typeof song.artist === 'string'
+  );
 }
 
 export function readLibrary(raw: string | null): Playlist[] {
   const data = raw === null ? [] : JSON.parse(raw);
   const ids = new Set<string>();
-  if (!Array.isArray(data) || !data.every(item => {
-    if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id)
-      || typeof item.name !== 'string' || !Array.isArray(item.songs)
-      || !item.songs.every(validSong)) return false;
-    ids.add(item.id);
-    return true;
-  })) throw new Error('Invalid saved playlists');
+  if (
+    !Array.isArray(data) ||
+    !data.every(item => {
+      if (
+        !item ||
+        typeof item.id !== 'string' ||
+        !item.id ||
+        ids.has(item.id) ||
+        typeof item.name !== 'string' ||
+        !Array.isArray(item.songs) ||
+        !item.songs.every(validSong)
+      )
+        return false;
+      ids.add(item.id);
+      return true;
+    })
+  )
+    throw new Error('Invalid saved playlists');
   if (!ids.has('liked')) data.unshift({ id: 'liked', name: 'Liked Songs', songs: [] });
   return data;
 }
@@ -38,7 +53,11 @@ export function toggleSong(list: Playlist[], playlistId: string, song: Song) {
   });
 }
 
-export function createLibraryStore(storage: Storage, onChange: (list: Playlist[]) => void) {
+export function createLibraryStore(
+  storage: Storage,
+  onChange: (list: Playlist[]) => void,
+  autoBackup = () => false
+) {
   let list: Playlist[] | undefined;
   let pending = Promise.resolve();
 
@@ -53,7 +72,15 @@ export function createLibraryStore(storage: Storage, onChange: (list: Playlist[]
     const write = pending.then(async () => {
       if (!list) throw new Error('Library not loaded');
       const next = change(list);
-      await storage.setItem(key, JSON.stringify(next));
+      const raw = JSON.stringify(next);
+      readLibrary(raw);
+      // The legacy Android store must be able to read the complete row back.
+      if (encodeURIComponent(raw).replace(/%../g, 'x').length > 1900000)
+        throw Error('Playlists exceed local storage limit');
+      if (autoBackup() && list.some(p => p.songs.length || p.id !== 'liked')) {
+        await storage.setItem('KODA_PREVIOUS_LIBRARY', JSON.stringify(list));
+      }
+      await storage.setItem(key, raw);
       list = next;
       onChange(next);
     });

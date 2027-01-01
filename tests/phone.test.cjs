@@ -9,7 +9,7 @@ const { playbackState } = require('../scripts/watch-playback.cjs');
 
 function simulate({
   apk = dev, devices = 'phone\tdevice', entries = 'assets/index.android.bundle',
-  manifest = 'TrackPlayerPlaybackService', checkOnly = false, watch = false,
+  manifest = 'TrackPlayerPlaybackService koda.mobile.KodaWidget koda.mobile.KodaTile', checkOnly = false, watch = false,
   install = 'Success', launch = 'Status: ok',
 } = {}) {
   const calls = [];
@@ -51,6 +51,8 @@ test('rejects an unbundled APK, the old dev launcher or a missing media service'
     { entries: 'assets/unrelated.file' },
     { manifest: 'TrackPlayerPlaybackService expo.modules.devlauncher.DevLauncherActivity' },
     { manifest: 'OtherService' },
+    { manifest: 'TrackPlayerPlaybackService' },
+    { manifest: 'TrackPlayerPlaybackService koda.mobile.KodaTile' },
   ]) assert.deepEqual(simulate(properties), { code: 1, calls: [] });
 });
 
@@ -117,7 +119,7 @@ function simulateBuild(before, after, calls) {
       spawnSync(program, args, { env }) {
         assert.equal(env.KODA_VARIANT, 'development');
         assert.equal(env.KODA_EMBEDDED, '1');
-        assert.equal(env.EXPO_PUBLIC_KODA_PRACTICE, '1');
+        assert.equal(env.EXPO_PUBLIC_KODA_PRACTICE, '0');
         assert.equal(env.NODE_ENV, 'production');
         if (args.includes('prebuild')) appId = after;
         calls.push([program, ...args].join(' '));

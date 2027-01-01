@@ -21,7 +21,7 @@ function playbackState(text) {
 }
 
 async function watch() {
-  console.log('Start Test playback controls, lock the phone, then try the two-finger gesture twice.');
+  console.log('Start playback in KODA Dev, lock the phone, then try the two-finger gesture twice.');
   console.log('Watching KODA Dev for up to 2 minutes. Ctrl+C stops this check.');
   let previous;
   const end = Date.now() + 120000;

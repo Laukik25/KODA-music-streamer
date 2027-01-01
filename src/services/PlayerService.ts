@@ -2,9 +2,16 @@ import type TrackPlayer from '@rntp/player';
 import type { MediaItem } from '@rntp/player';
 import type { Song } from '../types';
 
-type NativeQueue = Pick<typeof TrackPlayer,
-  'getQueue' | 'getActiveMediaItemIndex' | 'setMediaItems' | 'addMediaItems' |
-  'insertMediaItem' | 'moveMediaItem' | 'play'>;
+type NativeQueue = Pick<
+  typeof TrackPlayer,
+  | 'getQueue'
+  | 'getActiveMediaItemIndex'
+  | 'setMediaItems'
+  | 'addMediaItems'
+  | 'insertMediaItem'
+  | 'moveMediaItem'
+  | 'play'
+>;
 
 type Catalog = {
   getSongDetails(id: string): Promise<Song | null>;
@@ -14,10 +21,22 @@ type Catalog = {
 
 export function mediaItem(song: Song): MediaItem {
   return {
-    mediaId: String(song.id), url: song.url, title: song.title, artist: song.artist,
+    mediaId: String(song.id),
+    url: song.url,
+    title: song.title,
+    artist: song.artist,
     ...(song.artwork ? { artworkUrl: song.artwork } : {}),
+    ...(song.language || song.explicit !== undefined
+      ? {
+          extras: {
+            ...(song.language && { language: song.language }),
+            ...(typeof song.explicit === 'boolean' && { explicit: song.explicit }),
+          },
+        }
+      : {}),
     ...(song.duration && Number.isFinite(song.duration) && song.duration > 0
-      ? { duration: song.duration } : {}),
+      ? { duration: song.duration }
+      : {}),
   };
 }
 
@@ -27,9 +46,14 @@ export function songFromItem(item: MediaItem): Song {
     return typeof raw === 'string' ? raw : '';
   };
   return {
-    id: item.mediaId ?? uri(item.url), url: uri(item.url),
-    title: item.title || 'Unknown', artist: item.artist || 'Unknown Artist',
-    artwork: uri(item.artworkUrl), duration: item.duration,
+    id: item.mediaId ?? uri(item.url),
+    url: uri(item.url),
+    title: item.title || 'Unknown',
+    artist: item.artist || 'Unknown Artist',
+    artwork: uri(item.artworkUrl),
+    duration: item.duration,
+    ...(typeof item.extras?.language === 'string' && { language: item.extras.language }),
+    ...(typeof item.extras?.explicit === 'boolean' && { explicit: item.extras.explicit }),
   };
 }
 
@@ -44,15 +68,33 @@ export function uniqueSongs(list: Song[], existing: MediaItem[]): Song[] {
 }
 
 // Native queue order is authoritative. Never publish placeholders as playable rows.
-export function createQueue(player: NativeQueue, catalog: Catalog, onError: (message: string) => void) {
+export function createQueue(
+  player: NativeQueue,
+  catalog: Catalog,
+  onError: (message: string) => void,
+  options: {
+    ahead?: () => number;
+    allow?: (song: Song) => boolean;
+    radio?: (songs: Song[]) => Song[];
+    start?: (song: Song, position: number) => void;
+  } = {}
+) {
   let generation = 0;
   let pending: Song[] = [];
   let loading = false;
+  let inFlight: Song[] = [];
 
   async function resolve(song: Song) {
     try {
       const details = await catalog.getSongDetails(String(song.id));
-      if (details?.url?.trim()) return { ...details, id: String(song.id) };
+      if (!details?.url?.trim()) return null;
+      const complete: Song = {
+        ...details,
+        id: String(song.id),
+        language: details.language || song.language,
+        explicit: !!(song.explicit || details.explicit),
+      };
+      if (!options.allow || options.allow(complete)) return complete;
     } catch {
       // Individual unavailable tracks must not reject an entire batch.
     }
@@ -82,11 +124,17 @@ export function createQueue(player: NativeQueue, catalog: Catalog, onError: (mes
     try {
       while (pending.length && token === generation) {
         const ahead = player.getQueue().length - (player.getActiveMediaItemIndex() ?? 0) - 1;
-        if (ahead >= 25) return;
-        const batch = pending.splice(0, Math.min(5, 25 - ahead));
+        const limit = options.ahead?.() ?? 25;
+        if (ahead >= limit) return;
+        const batch = pending.splice(0, Math.min(5, limit - ahead));
+        inFlight = batch;
         const results = await Promise.all(batch.map(resolve));
         if (token !== generation) return;
-        const valid = uniqueSongs(results.filter((s): s is Song => s !== null), player.getQueue());
+        inFlight = [];
+        const valid = uniqueSongs(
+          results.filter((s): s is Song => s !== null && (options.allow?.(s) ?? true)),
+          player.getQueue()
+        );
         if (valid.length) player.addMediaItems(valid.map(mediaItem));
         // Bound failed requests on a long playlist when connectivity drops.
         if (batch.length === 5 && !results.some(Boolean)) return;
@@ -100,11 +148,12 @@ export function createQueue(player: NativeQueue, catalog: Catalog, onError: (mes
 
   function cancel() {
     generation++;
+    inFlight = [];
     pending = [];
     loading = false;
   }
 
-  async function select(song: Song, list: Song[], fromSearch = false) {
+  async function select(song: Song, list: Song[], fromSearch = false, position = 0, continueRadio = true) {
     if (!song?.id) return;
     cancel();
     const token = generation;
@@ -116,10 +165,14 @@ export function createQueue(player: NativeQueue, catalog: Catalog, onError: (mes
     }
     try {
       player.setMediaItems([mediaItem(first)]);
+      options.start?.(first, position);
       player.play();
       const index = list.findIndex(item => String(item.id) === String(song.id));
       const rest = !fromSearch && index >= 0 ? list.slice(index + 1) : [];
-      const candidates = rest.length ? rest : await radio(first, token);
+      const candidates =
+        rest.length || !continueRadio
+          ? rest
+          : await radio(first, token).then(rows => options.radio?.(rows) ?? rows);
       if (token !== generation) return;
       pending = uniqueSongs(candidates, [mediaItem(first)]);
       void refill();
@@ -133,8 +186,12 @@ export function createQueue(player: NativeQueue, catalog: Catalog, onError: (mes
     if (current === null) return;
     const queue = player.getQueue();
     const from = queue.findIndex(track => track.mediaId === id);
-    const to = action === 'top' ? current + 1 : action === 'bottom' ? queue.length - 1
-      : queue.findIndex(track => track.mediaId === targetId);
+    const to =
+      action === 'top'
+        ? current + 1
+        : action === 'bottom'
+          ? queue.length - 1
+          : queue.findIndex(track => track.mediaId === targetId);
     if (from <= current || to <= current || from === to) return;
     player.moveMediaItem(from, to);
   }
@@ -166,5 +223,15 @@ export function createQueue(player: NativeQueue, catalog: Catalog, onError: (mes
     }
   }
 
-  return { select, playNext, reorder, refill, cancel };
+  return {
+    select,
+    playNext,
+    reorder,
+    refill,
+    cancel,
+    remaining: () => [...inFlight, ...pending],
+    prune: () => {
+      pending = pending.filter(s => options.allow?.(s) ?? true);
+    },
+  };
 }

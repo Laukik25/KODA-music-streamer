@@ -8,7 +8,7 @@ const gradle = path.join(android, 'app', 'build.gradle');
 const expected = require('../app.json').expo.android.package + '.dev';
 const env = {
   ...process.env, KODA_VARIANT: 'development', KODA_EMBEDDED: '1',
-  EXPO_PUBLIC_KODA_PRACTICE: '1', NODE_ENV: 'production',
+  EXPO_PUBLIC_KODA_PRACTICE: '0', NODE_ENV: 'production',
 };
 
 function checkProject() {

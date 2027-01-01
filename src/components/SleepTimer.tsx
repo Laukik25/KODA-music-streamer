@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Alert, AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import TrackPlayer, { Event } from '@rntp/player';
+import {usePrefs} from '../contexts/Preferences';
 import { Theme } from '../theme';
 import { formatTime } from '../utils/timeFormat';
 
 export function SleepTimer({ accentColor }: { accentColor: string }) {
+  const {p}=usePrefs();
   const [open, setOpen] = useState(false);
   const [timer, setTimer] = useState(() => TrackPlayer.getSleepTimer());
 
@@ -39,8 +41,8 @@ export function SleepTimer({ accentColor }: { accentColor: string }) {
           TrackPlayer.sleepAfterMediaItemAtIndex(index);
           setTimer({ type: 'mediaItem', index });
         } else {
-          TrackPlayer.sleepAfterTime(minutes * 60);
-          setTimer({ type: 'time', remainingSeconds: minutes * 60, fadeOutSeconds: 0 });
+          TrackPlayer.sleepAfterTime(minutes * 60,{fadeOutSeconds:p.sleepFade});
+          setTimer({ type: 'time', remainingSeconds: minutes * 60, fadeOutSeconds: p.sleepFade });
         }
       }
       setOpen(false);

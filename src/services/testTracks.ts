@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { silentWav, testClipIndex, testDurations } from '../utils/testClip';
 import type { Song } from '../types';
 
-export const practiceEnabled = __DEV__ || process.env.EXPO_PUBLIC_KODA_PRACTICE === '1';
+export const practiceEnabled = __DEV__ && process.env.EXPO_PUBLIC_KODA_PRACTICE === '1';
 
 export function testTracks(): Song[] {
   return testDurations.map((duration, index) => ({

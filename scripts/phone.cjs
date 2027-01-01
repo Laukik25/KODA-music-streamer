@@ -32,6 +32,9 @@ function checkApk() {
   if (/expo\.modules\.devlauncher/i.test(manifest) || !manifest.includes('TrackPlayerPlaybackService')) {
     throw new Error('Wrong launcher or missing playback service. Rebuild KODA Dev.');
   }
+  if (!manifest.includes('koda.mobile.KodaWidget') || !manifest.includes('koda.mobile.KodaTile')) {
+    throw new Error('This APK predates KODA widgets. Run npm run phone:build first.');
+  }
   console.log('Verified standalone KODA Dev (' + devId + ')');
   return activity;
 }
@@ -41,7 +44,10 @@ function run() {
   if (process.argv.includes('--check')) return;
   const devices = exec('adb', 'devices').split(/\r?\n/).filter(line => /\t/.test(line));
   if (devices.length !== 1 || !devices[0].endsWith('\tdevice')) {
-    throw new Error('Connect one phone, unlock it and approve USB debugging for this laptop.');
+    if (!devices.length) throw new Error('No Android device found. Enable USB debugging or copy ' + apk + ' to the phone.');
+    if (devices.length > 1) throw new Error('Disconnect extra devices and emulators, then retry.');
+    if (devices[0].endsWith('unauthorized')) throw new Error('Unlock the phone and approve USB debugging for this laptop.');
+    throw new Error('Device offline. Reconnect USB and check adb devices.');
   }
 
   // Always update the test package. An existing install may still be the old Metro client.
@@ -51,7 +57,7 @@ function run() {
   const launch = exec('adb', 'shell', 'am', 'start', '-W', '-n', devId + '/' + activity);
   if (!/^Status: ok\s*$/m.test(launch)) throw new Error(launch || 'Could not start KODA Dev.');
   if (process.argv.includes('--watch')) return require('./watch-playback.cjs').watch();
-  console.log('KODA Dev launched. You can unplug the phone. Tap Test playback controls to begin.');
+  console.log('KODA Dev launched. You can unplug the phone. Start a track to test playback.');
 }
 
 try {

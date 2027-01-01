@@ -1,3 +1,4 @@
+import { parseTimedLines } from '../utils/words';
 import axios from 'axios';
 import CryptoJS from 'crypto-js';
 
@@ -8,6 +9,8 @@ export interface Song {
   artist: string;
   artwork: string;
   duration: number;
+  language?: string;
+  explicit?: boolean;
 }
 
 export interface LyricLine {
@@ -97,27 +100,7 @@ class MusicService {
 
   private static parseLRC(lrc: string): LyricLine[] {
     if (!lrc || typeof lrc !== 'string') return [];
-    const lines = lrc.split('\n');
-    const synced: LyricLine[] = [];
-    const regex = /\[(\d{2}):(\d{2}\.\d{2})\](.*)/;
-    let lastTime = -1;
-
-    for (const line of lines) {
-      const match = line.match(regex);
-      if (match) {
-        const mins = parseInt(match[1], 10);
-        const secs = parseFloat(match[2]);
-        const time = mins * 60 + secs;
-        let text = match[3].split('/')[0].split('|')[0].trim();
-        
-        if (text) {
-          if (Math.abs(time - lastTime) < 0.1) continue; 
-          synced.push({ time, text });
-          lastTime = time;
-        }
-      }
-    }
-    return synced;
+    return parseTimedLines(lrc);
   }
 
   // --- PERFECTED SEARCH LOGIC (Movies AND English Singles Work!) ---
@@ -185,6 +168,8 @@ class MusicService {
       id: String(song.id || ''),
       title: MusicService.cleanText(song.song || song.title || 'Unknown Title'),
       artist: MusicService.cleanText(song.primary_artists || song.subtitle || song.singers || 'Unknown Artist'),
+      language: String(song.language || ''),
+      explicit: /^(true|1)$/i.test(String(song.explicit_content ?? song.explicitContent ?? false)),
       artwork: String(song.image || 'https://via.placeholder.com/150').replace('150x150', '500x500'),
       url: '', 
       duration: 0,
@@ -204,6 +189,8 @@ class MusicService {
         id: String(songData.id || songId),
         title: MusicService.cleanText(songData.song || songData.title || 'Unknown Title'),
         artist: MusicService.cleanText(songData.primary_artists || songData.subtitle || songData.singers || 'Unknown Artist'),
+        language: String(songData.language || ''),
+        explicit: /^(true|1)$/i.test(String(songData.explicit_content ?? songData.explicitContent ?? false)),
         artwork: String(songData.image || 'https://via.placeholder.com/150').replace('150x150', '500x500'),
         url: this.decryptAudioUrl(encryptedUrl),
         duration: Number(rawDuration) || 0,
@@ -221,6 +208,8 @@ class MusicService {
         id: String(songData.id || ''),
         title: MusicService.cleanText(songData.song || songData.title || 'Unknown Title'),
         artist: MusicService.cleanText(songData.primary_artists || songData.subtitle || songData.singers || 'Unknown Artist'),
+        language: String(songData.language || ''),
+        explicit: /^(true|1)$/i.test(String(songData.explicit_content ?? songData.explicitContent ?? false)),
         artwork: String(songData.image || 'https://via.placeholder.com/150').replace('150x150', '500x500'),
         url: '', 
         duration: Number(songData.duration || 0)

@@ -5,6 +5,8 @@ export type Song = {
   artist: string;
   artwork: string;
   duration?: number;
+  language?: string;
+  explicit?: boolean;
 };
 
 export type Playlist = {

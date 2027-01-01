@@ -1,6 +1,6 @@
 # KODA Android test guide
 
-Use KODA Dev for these checks. The standard app and its saved library stay separate. No paid service or music account is needed for the silent tests.
+Use KODA Dev for these checks. The standard app and its saved library stay separate. Use an internet connection and tracks you have permission to play. Automated tests use simulated data.
 
 ## Launch on a USB-connected phone
 
@@ -17,17 +17,17 @@ The first time you start playback, look for **PLAYING**. Turn the screen off and
 ### Developer workflow
 
 - Run `npm run phone -- --check` to inspect an already-built phone APK without contacting a device.
-- Run `npm run phone:build` again when you change the app. Only the phone build enables practice controls in an embedded JS bundle. It uses the same development package and debug key as a local dev client. The normal production build keeps the original application ID and does not display test tracks.
+- Run `npm run phone:build` again when you change the app. The phone build disables practice tracks and embeds the JS bundle. It uses the same development package and debug key as a local dev client. The normal production build keeps the original application ID and does not display test tracks.
 - For live editing, `npm run android` installs the regular Metro client in place of the standalone test build. This mode needs the laptop and Expo. Run `npm run phone` to restore the standalone test APK.
 - If a generated Android folder targets another package, use a fresh checkout for KODA Dev. The build script refuses to prebuild over a different application ID. Expo Go cannot load the native player.
 
 ## First five minutes
 
-1. Open **KODA Dev**. Tap **Test playback controls** on the search home screen, then tap the mini player. The clips are deliberately silent. Use the moving time display and pause icon to check playback. Each tap starts a fresh queue of 60, 30 and 15 second clips.
+1. Open **KODA Dev**, then **Search**. Choose a playable track with at least two more results below it. Tap the mini player. Check that the progress display moves.
 2. Swipe vertically on the artwork with two fingers together. Time should stop. Repeat in the other direction to resume. Try a pinch, a diagonal, a short two-finger drag and a third finger. None should skip, dismiss or toggle.
 3. Swipe left to advance and right within the first three seconds to go back. Later, Previous may restart the current track. Swipe up for the queue. Tap a track to jump. Swipe down on the artwork to minimize, then swipe up on the mini player.
-4. Open the lyrics button on a silent clip and tap **Seek to 10 seconds**. Press Android Back to return to the player. Drag the slider near the end. The next title and duration should appear together.
-5. Tap the moon and choose **End of this track**. Seek near the end with repeat off. Playback should pause at the boundary. Restart the test queue for the remaining checks.
+4. Open lyrics for a track with timestamps. Tap a word, change its delay by 0.5 seconds, then close and reopen the panel. The saved delay should match and seeking should follow the displayed timing.
+5. Tap the moon and choose **End of this track**. Seek near the end with repeat off. Playback should pause at the boundary. Start another track for the remaining checks.
 
 ## Screen off and lock screen
 
@@ -40,7 +40,7 @@ Start KODA Dev last so Android selects its media session. Pause any other media 
 
 ## Edge-case checklist
 
-Use test playlists in KODA Dev. For listening checks choose audio you have permission to play. Mark the case pass, fail or unavailable. A short report such as **Q2 failed, Silent track 3 played before 2, shuffle off** is enough. Include the Android and OxygenOS versions, what you did, what you expected and what you observed. Omit serial numbers, account details, signed URLs and full device logs.
+Use test playlists in KODA Dev. For listening checks choose audio you have permission to play. Mark the case pass, fail or unavailable. A short report such as **Q2 failed, track 3 played before 2, shuffle off** is enough. Include the Android and OxygenOS versions, what you did, what you expected and what you observed. Omit serial numbers, account details, signed URLs and full device logs.
 
 | ID | Action | Expected result |
 | --- | --- | --- |
@@ -63,11 +63,38 @@ Use test playlists in KODA Dev. For listening checks choose audio you have permi
 | L4 | Cancel a deletion, then delete only a disposable playlist | Cancel preserves it. Delete removes only that list. Liked Songs remains |
 | S1 | Submit spaces, a nonsense search, and two different searches rapidly | No empty request. A clear empty state appears. Old results never replace a newer query |
 | S2 | Switch tracks while lyrics load. Try untimed or unavailable lyrics | No lines from the old song remain. Missing lyrics leave playback usable |
-| S3 | Disable data and Wi-Fi during a remote lookup, then restore them and retry | No false playing state or phantom queue entries. The local silent test still works without a cable |
+| S3 | Disable data and Wi-Fi during a remote lookup, then restore them and retry | No false playing state or phantom queue entries. No offline playback mode appears |
 | H1 | Disconnect Bluetooth or wired headphones during playback | Check for pause before audio moves to the speaker |
 | H2 | Take a call or let a navigation prompt interrupt playback, then return | No simultaneous streams. Play/pause reflects actual audio focus |
 | H3 | Leave the app playing in the background and reopen it after a track change | Title, controls and progress reflect the native queue |
 | H4 | Use larger system text, dark mode and a long title | Core controls and the final list row stay reachable |
+
+## Additional Android checks
+
+| ID | Action | Expected result |
+| --- | --- | --- |
+| A1 | Add the widget, play a track and use its three controls | Only KODA responds. Private listening hides the title on the widget |
+| A2 | Choose a playlist in Modes, add KODA favourites in the tile editor, tap twice several seconds apart | Each tap opens KODA and starts a mix from that list |
+| A3 | Try the ten bands and bass on a supported Android 9+ phone, then connect Bluetooth and switch back | The sound page reports support. Different output profiles persist |
+| A4 | Set crossfade to 3 seconds and play two long tracks. Then seek back, skip, unplug and pause during the overlap | No second stream continues after pause or a track change. Saver modes disable overlap |
+| A5 | Hold the artwork, set A then B at least 0.5 seconds later | The section loops until cleared or the track changes |
+| A6 | Enable touch lock, try a swipe, then hold to unlock | The swipe has no effect. System media controls stay available |
+| A7 | Check precise, estimated, plain and missing lyrics. Try small and large text | Timing labels reflect the data. Plain text has no animated highlight |
+| A8 | Export, add a disposable playlist, import the saved backup and try a malformed JSON file | Only confirmed, valid backups replace the library. Device lock remains unchanged |
+| A9 | Enable private listening and change tracks. Disable it after testing | No private history or saved playback position is written while enabled |
+| A10 | Enable device lock, background for 20 seconds and return | A device authentication action protects the screens. System media controls remain usable |
+| A11 | Enable low memory or data saver, disable motion, navigate among all skins | The queue fills in smaller batches and decorative motion stops |
+| A12 | Start focus, workout and sleep timers separately. Test the final fade with headphones at low volume | Focus and workout reminders appear when the app is active. Timed sleep uses the native timer |
+| A13 | Play for 20 seconds, go Home, close KODA and reopen | A resume item appears without autoplay. Pressing play resolves fresh URLs and resumes |
+| A14 | Block a track or artist from its menu, then clear the block | Blocked results stay out of the player. Clearing the block makes them eligible again |
+| A15 | Start voice search or cancel the speech prompt | Supported devices search or perform that command. Cancellation leaves playback unchanged |
+| A16 | Disable and re-enable network access during playback | Check recovery after a network failure. A manual retry may be needed for an expired URL |
+
+## Native integration
+
+Use Expo prebuild after installing dependencies. The KODA config plugin copies the Android integration into the generated app, registers the widget and tile, and adds a small player lifecycle callback to the local RNTP 5.6 Android source during prebuild. Reinstalling dependencies resets that callback. The plugin checks both insertion anchors and safely handles repeat prebuilds.
+
+The home screen, player and settings tests use lightweight host mocks. They do not exercise Android audio output, OEM power management, device credentials or interactive system dialogs.
 
 ## Build and storage notes
 

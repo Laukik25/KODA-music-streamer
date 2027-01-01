@@ -1,33 +1,45 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Theme } from '../theme';
-
-interface Props {
-  currentTab: 'search' | 'library';
-  onTabSelect: (tab: 'search' | 'library') => void;
-  accentColor: string;
-}
-
-export const BottomNav = ({ currentTab, onTabSelect, accentColor }: Props) => (
-  <View style={styles.container}>
-    <View style={styles.pill}>
-      <TouchableOpacity style={styles.navItem} onPress={() => onTabSelect('search')}>
-        <Ionicons name={currentTab === 'search' ? "search" : "search-outline"} size={22} color={currentTab === 'search' ? accentColor : Theme.colors.textSecondary} />
-        <Text style={[styles.navText, currentTab === 'search' && { color: accentColor, fontWeight: '600' }]}>Search</Text>
-      </TouchableOpacity>
-      
-      <TouchableOpacity style={styles.navItem} onPress={() => onTabSelect('library')}>
-        <Ionicons name={currentTab === 'library' ? "albums" : "albums-outline"} size={22} color={currentTab === 'library' ? accentColor : Theme.colors.textSecondary} />
-        <Text style={[styles.navText, currentTab === 'library' && { color: accentColor, fontWeight: '600' }]}>Library</Text>
-      </TouchableOpacity>
+export type Tab = 'home' | 'search' | 'library';
+type Props = { currentTab: Tab; onTabSelect: (tab: Tab) => void; accentColor: string };
+export function BottomNav({ currentTab, onTabSelect, accentColor }: Props) {
+  return (
+    <View
+      style={{
+        position: 'absolute',
+        bottom: 24,
+        left: 24,
+        right: 24,
+        backgroundColor: '#18181c',
+        borderRadius: 32,
+        height: 62,
+        flexDirection: 'row',
+        alignItems: 'center',
+      }}
+    >
+      {(['home', 'search', 'library'] as const).map(tab => {
+        const active = currentTab === tab;
+        const color = active ? accentColor : '#b6b7c1';
+        return (
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            key={tab}
+            onPress={() => onTabSelect(tab)}
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', height: 60 }}
+          >
+            <Ionicons
+              name={tab === 'home' ? 'home-outline' : tab === 'search' ? 'search' : 'albums-outline'}
+              size={23}
+              color={color}
+            />
+            <Text style={{ color, fontWeight: '600', marginTop: 3, fontSize: 12 }}>
+              {tab[0].toUpperCase() + tab.slice(1)}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
-  </View>
-);
-
-const styles = StyleSheet.create({
-  container: { position: 'absolute', bottom: 25, left: 0, right: 0, alignItems: 'center' },
-  pill: { flexDirection: 'row', height: 60, width: '55%', backgroundColor: Theme.colors.cardBackground, borderRadius: 30, justifyContent: 'space-around', alignItems: 'center', borderWidth: 1, borderColor: Theme.colors.cardBorder, elevation: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.8, shadowRadius: 15 },
-  navItem: { alignItems: 'center', justifyContent: 'center', flex: 1 },
-  navText: { fontSize: 10, marginTop: 4, color: Theme.colors.textSecondary }
-});
+  );
+}
