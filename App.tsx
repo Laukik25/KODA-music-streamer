@@ -1,5 +1,5 @@
 import React, { useContext, useState, useEffect, useRef, useMemo } from 'react';
-import { View, StyleSheet, BackHandler, Animated, Alert, Text, Pressable } from 'react-native';
+import { View, StyleSheet, BackHandler, Keyboard, Alert, Text, Pressable } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { createLibraryStore, toggleSong } from './src/services/LibraryStore';
@@ -20,7 +20,8 @@ import { BottomNav } from './src/components/BottomNav';
 import { MiniPlayer } from './src/components/MiniPlayer';
 import { PlaylistModal } from './src/components/PlaylistModal';
 import { ContextMenu } from './src/components/ContextMenu';
-import { Transition } from './src/components/MusicUI';
+import { SearchBoundary } from './src/components/SearchBoundary';
+import appInfo from './app.json';
 import { appendLists } from './src/utils/spotify';
 import { type SearchMode } from './src/utils/search';
 import { ArtistProfile } from './src/screens/ArtistProfile';
@@ -77,7 +78,6 @@ function MainApp() {
       alive = false;
     };
   }, [activeSong?.artwork, p.dynamic, runtime.lean]);
-  const appScale = useRef(new Animated.Value(0)).current;
 
   const library = useMemo(
     () => createLibraryStore(AsyncStorage, setPlaylists, () => backupEnabled.current),
@@ -97,6 +97,15 @@ function MainApp() {
   const results = useMemo(() => songs.filter(s => allowed(s, p)), [songs, p]);
   const [mode, setMode] = useState<SearchMode>('All');
   const searchId = useRef(0);
+  const request = useRef<AbortController | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      searchId.current++;
+    },
+    []
+  );
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [searched, setSearched] = useState(false);
   const recent = p.privateMode
@@ -293,6 +302,8 @@ function MainApp() {
   const changeQuery = (query: string, next: SearchMode = mode) => {
     clearTimeout(timerRef.current);
     searchId.current++;
+    request.current?.abort();
+    setUnavailable(false);
     setStack([]);
     setArtistsFound([]);
     setSearchQuery(query);
@@ -307,6 +318,10 @@ function MainApp() {
     const query = searchQuery.trim();
     if (!query) return changeQuery('');
     const id = ++searchId.current;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setUnavailable(false);
     setLoading(true);
     setSearched(false);
     try {
@@ -334,13 +349,19 @@ function MainApp() {
         }
         return;
       }
-      const result = await MusicService.lookup(query, mode);
+      const result = await MusicService.lookup(query, mode, controller.signal, rows => {
+        if (id === searchId.current) setArtistsFound(rows);
+      });
       if (id === searchId.current) {
+        setUnavailable(result.unavailable);
         setSongs(result.songs);
         setArtistsFound(result.artists);
       }
     } catch {
-      if (id === searchId.current) setSongs([]);
+      if (id === searchId.current) {
+        setSongs([]);
+        setUnavailable(true);
+      }
     } finally {
       if (id === searchId.current) {
         setLoading(false);
@@ -375,21 +396,19 @@ function MainApp() {
       setViewingPlaylistId(null);
   };
 
-  useEffect(() => {
-    if (!runtime.motion) {
-      appScale.setValue(0);
-      return;
+  const goToTab = (tab: Tab) => {
+    Keyboard.dismiss();
+    if (tab !== 'search') {
+      clearTimeout(timerRef.current);
+      searchId.current++;
+      request.current?.abort();
+      setLoading(false);
     }
-    Animated.spring(appScale, {
-      toValue: isFullScreen ? 1 : 0,
-      tension: 40,
-      friction: 10,
-      useNativeDriver: true,
-    }).start();
-  }, [isFullScreen, runtime.motion]);
-
-  const scale = appScale.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] });
-  const opacity = appScale.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] });
+    if (tab === 'search' && currentTab === 'search') changeQuery('', 'All');
+    setStack([]);
+    setCurrentTab(tab);
+    setViewingPlaylistId(null);
+  };
 
   useEffect(() => {
     const backAction = () => {
@@ -405,7 +424,7 @@ function MainApp() {
         setIsModalVisible(false);
         return true;
       }
-      if (viewingPlaylistId) {
+      if (currentTab === 'library' && viewingPlaylistId) {
         setViewingPlaylistId(null);
         return true;
       }
@@ -434,7 +453,7 @@ function MainApp() {
   return (
     <View style={styles.masterContainer}>
       <ReleaseAlerts />
-      <Animated.View style={[styles.appWrapper, { transform: [{ scale }], opacity }]}>
+      <View style={styles.appWrapper}>
         <View
           style={{
             marginHorizontal: 20,
@@ -444,9 +463,15 @@ function MainApp() {
             justifyContent: 'space-between',
           }}
         >
-          <Pressable onPress={() => setCurrentTab('home')}>
+          <Pressable
+            onPress={() => goToTab('home')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          >
             <Text style={{ color: 'white', fontWeight: '700', fontSize: 20, letterSpacing: 5 }}>
               KODA<Text style={{ color: uiLabAccent }}>.</Text>
+            </Text>
+            <Text style={{ color: '#acaeba', fontWeight: '600', fontSize: 12 }}>
+              v{appInfo.expo.version}
             </Text>
           </Pressable>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
@@ -462,71 +487,74 @@ function MainApp() {
         {page && <Settings page={page} open={open} lists={playlists} replace={replace} repair={repair} />}
 
         <View style={styles.contentArea}>
-          <Transition scene={currentTab + ':' + (viewingPlaylistId ?? '')}>
-            {currentTab === 'home' ? (
-              <ListeningHome
-                lists={playlists}
-                accent={uiLabAccent}
-                open={setContextSong}
-                expand={() => setIsFullScreen(true)}
-                settings={() => open('Modes')}
-                search={(term = '') => {
-                  changeQuery(term, 'All');
-                  setCurrentTab('search');
-                }}
-              />
-            ) : currentTab === 'search' && selected ? (
-              <ArtistProfile
-                key={selected.id || selected.name}
-                artist={selected}
-                seed={[...results, ...searchable]}
-                accent={uiLabAccent}
-                back={backArtist}
-                open={openArtist}
-                play={(song, list) => void playSong(song, list, false)}
-                menu={setContextSong}
-              />
-            ) : currentTab === 'search' ? (
-              <SearchScreen
-                directory={artistsFound}
-                openArtist={openArtist}
-                searchQuery={searchQuery}
-                setSearchQuery={changeQuery}
-                recent={recent}
-                searched={searched}
-                onSearch={handleSearch}
-                loading={loading}
-                songs={results}
-                local={searchable}
-                mode={mode}
-                onPlaySong={(song, list) => playSong(song, list, false)}
-                onLongPressSong={setContextSong}
-                accentColor={uiLabAccent}
-              />
-            ) : (
-              <LibraryScreen
-                playlists={visibleLists}
-                viewingPlaylistId={viewingPlaylistId}
-                setViewingPlaylistId={setViewingPlaylistId}
-                save={savePlaylists}
-                onPlayAll={(playlistSongs, shuffleMode) => {
-                  if (playlistSongs.length === 0) return;
-                  TrackPlayer.setShuffleEnabled(false);
-                  const rows = shuffleMode ? shuffle(playlistSongs, p.smart) : playlistSongs;
-                  void playSong(rows[0], rows, false);
-                }}
-                onPlaySong={(song, list) => {
-                  TrackPlayer.setShuffleEnabled(false);
-                  void playSong(song, list, false);
-                }}
-                onRemoveSong={removeSong}
-                onLongPressSong={setContextSong}
-                accentColor={uiLabAccent}
-                onCreatePlaylist={createPlaylist}
-                onDeletePlaylist={handleDeletePlaylist}
-              />
-            )}
-          </Transition>
+          {currentTab === 'home' ? (
+            <ListeningHome
+              lists={playlists}
+              accent={uiLabAccent}
+              open={setContextSong}
+              expand={() => setIsFullScreen(true)}
+              settings={() => open('Modes')}
+              search={(term = '') => {
+                changeQuery(term, 'All');
+                setCurrentTab('search');
+              }}
+            />
+          ) : currentTab === 'search' ? (
+            <SearchBoundary reset={() => changeQuery('', 'All')}>
+              {selected ? (
+                <ArtistProfile
+                  key={selected.id || selected.name}
+                  artist={selected}
+                  seed={[...results, ...searchable]}
+                  accent={uiLabAccent}
+                  back={backArtist}
+                  open={openArtist}
+                  play={(song, list) => void playSong(song, list, false)}
+                  menu={setContextSong}
+                />
+              ) : (
+                <SearchScreen
+                  unavailable={unavailable}
+                  directory={artistsFound}
+                  openArtist={openArtist}
+                  searchQuery={searchQuery}
+                  setSearchQuery={changeQuery}
+                  recent={recent}
+                  searched={searched}
+                  onSearch={handleSearch}
+                  loading={loading}
+                  songs={results}
+                  local={searchable}
+                  mode={mode}
+                  onPlaySong={(song, list) => playSong(song, list, false)}
+                  onLongPressSong={setContextSong}
+                  accentColor={uiLabAccent}
+                />
+              )}
+            </SearchBoundary>
+          ) : (
+            <LibraryScreen
+              playlists={visibleLists}
+              viewingPlaylistId={viewingPlaylistId}
+              setViewingPlaylistId={setViewingPlaylistId}
+              save={savePlaylists}
+              onPlayAll={(playlistSongs, shuffleMode) => {
+                if (playlistSongs.length === 0) return;
+                TrackPlayer.setShuffleEnabled(false);
+                const rows = shuffleMode ? shuffle(playlistSongs, p.smart) : playlistSongs;
+                void playSong(rows[0], rows, false);
+              }}
+              onPlaySong={(song, list) => {
+                TrackPlayer.setShuffleEnabled(false);
+                void playSong(song, list, false);
+              }}
+              onRemoveSong={removeSong}
+              onLongPressSong={setContextSong}
+              accentColor={uiLabAccent}
+              onCreatePlaylist={createPlaylist}
+              onDeletePlaylist={handleDeletePlaylist}
+            />
+          )}
         </View>
 
         {activeSong && (
@@ -542,29 +570,24 @@ function MainApp() {
           </View>
         )}
 
-        <BottomNav
-          currentTab={currentTab}
-          onTabSelect={tab => {
-            setCurrentTab(tab);
-            setViewingPlaylistId(null);
-          }}
-          accentColor={uiLabAccent}
-        />
-      </Animated.View>
+        <BottomNav currentTab={currentTab} onTabSelect={goToTab} accentColor={uiLabAccent} />
+      </View>
 
-      <PlaylistModal
-        visible={isModalVisible}
-        songToAdd={songToAdd}
-        playlists={playlists}
-        newPlaylistName={newPlaylistName}
-        setNewPlaylistName={setNewPlaylistName}
-        onClose={() => {
-          setIsModalVisible(false);
-          setSongToAdd(null);
-        }}
-        onCreatePlaylist={createNewPlaylist}
-        onTogglePlaylist={togglePlaylistInclusion}
-      />
+      {isModalVisible && (
+        <PlaylistModal
+          visible={isModalVisible}
+          songToAdd={songToAdd}
+          playlists={playlists}
+          newPlaylistName={newPlaylistName}
+          setNewPlaylistName={setNewPlaylistName}
+          onClose={() => {
+            setIsModalVisible(false);
+            setSongToAdd(null);
+          }}
+          onCreatePlaylist={createNewPlaylist}
+          onTogglePlaylist={togglePlaylistInclusion}
+        />
+      )}
 
       <ContextMenu
         visible={!!contextSong}
@@ -629,7 +652,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   masterContainer: { flex: 1, backgroundColor: '#000' },
-  appWrapper: { flex: 1, backgroundColor: '#000', borderRadius: 0, overflow: 'hidden', paddingTop: 50 },
+  appWrapper: { flex: 1, backgroundColor: '#09090d', paddingTop: 46 },
   contentArea: { flex: 1, paddingBottom: 100 },
   miniPlayerContainer: { position: 'absolute', bottom: 95, left: 15, right: 15, zIndex: 10 },
 });

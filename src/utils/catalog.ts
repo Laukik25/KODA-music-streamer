@@ -4,7 +4,7 @@ import { fold, names, phonetic, sameName, transliterate, type SearchMode } from 
 export type Artist = { id: string; name: string; image: string };
 export type Album = { id: string; name: string; image: string; year: string; date: string };
 export type Track = Song & { duration: number };
-export type Results = { artists: Artist[]; songs: Track[] };
+export type Results = { artists: Artist[]; songs: Track[]; unavailable?: boolean };
 export type Profile = Results & { albums: Album[]; artist: Artist };
 type Get = (url: string) => Promise<any>;
 
@@ -28,7 +28,27 @@ const get = async (request: Get, method: string, params: Record<string, string |
   }
 };
 const array = (v: any): any[] => (Array.isArray(v) ? v : []);
-const list = (v: any): any[] => array(v?.results ?? v?.data ?? v?.songs ?? v?.list ?? v?.albums ?? v);
+function list(v: any): any[] {
+  for (let depth = 0; depth < 4 && v && !Array.isArray(v); depth++) {
+    v = v.results ?? v.data ?? v.songs ?? v.list ?? v.albums ?? v.items;
+  }
+  return array(v);
+}
+function artistMap(raw: any) {
+  const info = raw?.more_info;
+  return info?.artistMap ?? info?.artist_map ?? raw?.artistMap ?? raw?.artist_map ?? raw?.artists ?? {};
+}
+function credited(raw: any) {
+  return list(raw).flatMap(row => {
+    const map = artistMap(row);
+    return cards([
+      ...array(map.primary_artists ?? map.primary),
+      ...array(map.featured_artists ?? map.featured),
+      ...array(map.artists ?? map.all ?? map),
+      ...array(row?.primary_artists),
+    ]);
+  });
+}
 const clean = (v: any): string =>
   typeof v === 'string' || typeof v === 'number'
     ? String(v)
@@ -59,13 +79,17 @@ export function tracks(raw: any, owner?: Artist): Track[] {
         title = clean(s?.song || s?.title || s?.name);
       if (!id || !title) return [];
       const info = s.more_info ?? {};
-      const map = info.artistMap ?? s.artistMap ?? s.artists ?? {};
+      const map = artistMap(s);
       const main =
         credit(map.primary_artists) ||
         credit(map.primary) ||
         credit(s.primary_artists) ||
         credit(info.primary_artists) ||
         credit(s.singers) ||
+        credit(
+          array(map.artists ?? map.all ?? map).filter(a => !a?.role || /singer|artist|vocal/i.test(a.role))
+        ) ||
+        credit(info.artist) ||
         credit(s.artist);
       const featured = credit(map.featured_artists ?? map.featured);
       const artist =
@@ -99,8 +123,8 @@ export function tracks(raw: any, owner?: Artist): Track[] {
 }
 function cards(raw: any): Artist[] {
   return list(raw).flatMap((r: any) => {
-    const id = clean(r?.id ?? r?.artistId ?? r?.artistid),
-      name = clean(r?.name || r?.title || r?.artistName);
+    const id = clean(r?.id ?? r?.artistId ?? r?.artistid ?? r?.artist_id ?? r?.more_info?.artist_id),
+      name = clean(r?.name || r?.title || r?.artistName || r?.artist_name);
     return id && name ? [{ id, name, image: image(r.image ?? r.artistImage) }] : [];
   });
 }
@@ -163,7 +187,10 @@ export function songSearch(request: Get, query: string, page = 1) {
   return get(request, 'search.getResults', { q: query, n: 50, p: page }).then(r => tracks(r));
 }
 export function moreSongs(request: Get, artist: Artist, page: number) {
-  if (!artist.id) return songSearch(request, artist.name, page + 1);
+  if (!artist.id)
+    return songSearch(request, artist.name, page + 1).then(
+      rows => artistSongs(rows, artist.name) as Track[]
+    );
   return get(request, 'artist.getArtistMoreSong', {
     artistId: artist.id,
     page,
@@ -186,7 +213,7 @@ export async function artistProfile(request: Get, artist: Artist, includeSearch 
     artist.id ? moreSongs(request, artist, 0) : [],
     includeSearch ? songSearch(request, artist.name) : [],
   ]);
-  const primary = tracks(detail?.topSongs ?? detail?.songs, artist);
+  const primary = tracks(detail?.topSongs ?? detail?.top_songs ?? detail?.songs, artist);
   const songs = distinct([...primary, ...other, ...(artistSongs(direct, artist.name) as Track[])]);
   const related = distinct([
     ...cards(detail?.similarArtists),
@@ -199,6 +226,11 @@ export async function artistProfile(request: Get, artist: Artist, includeSearch 
     ...albums(detail?.topAlbums),
     ...albums(detail?.albums),
   ]);
+  if (songs.length < 3 && releases.length) {
+    const albumRows = await Promise.all(releases.slice(0, 2).map(a => albumTracks(request, a.id)));
+    const matches = artistSongs(albumRows.flat(), artist.name) as Track[];
+    songs.push(...matches.filter(track => !songs.some(item => item.id === track.id)));
+  }
   return {
     artist: { ...artist, image: artist.image || image(detail?.image ?? detail?.artistImage) },
     songs,
@@ -225,11 +257,16 @@ export async function latestAlbums(request: Get, artist: Artist) {
   return albums(detail?.latestRelease ?? detail?.latestReleases ?? detail?.topAlbums);
 }
 
-export async function discover(request: Get, input: string, mode: SearchMode): Promise<Results> {
+export async function discover(
+  request: Get,
+  input: string,
+  mode: SearchMode,
+  onArtists?: (rows: Artist[]) => void
+): Promise<Results> {
   const query = input.trim();
   if (!query || mode === 'Lyrics' || (mode === 'Year' && !/^\d{4}$/.test(query)))
     return { artists: [], songs: [] };
-  const alt = transliterate(query).replace(/^ph/i, 'f');
+  const alt = /[\u0900-\u097f]/.test(query) ? transliterate(query).replace(/^ph/i, 'f') : query;
   const variants = alt !== query ? [query, alt] : [query];
   if (mode === 'Songs' || mode === 'Year') {
     const found = await Promise.all(variants.map(q => songSearch(request, q)));
@@ -250,18 +287,25 @@ export async function discover(request: Get, input: string, mode: SearchMode): P
     return { artists: [], songs: distinct(found.flat()) };
   }
   const isArtist = mode === 'Artists' || mode === 'All';
-  const [auto, directory, regular] = await Promise.all([
+  const [auto, directory, trackResponses] = await Promise.all([
     get(request, 'autocomplete.get', { query }),
     isArtist
       ? Promise.all(variants.map(q => get(request, 'search.getArtistResults', { q, p: 1, n: 40 })))
       : [],
-    mode !== 'Movies' ? Promise.all(variants.map(q => songSearch(request, q))) : [],
+    mode !== 'Movies'
+      ? Promise.all(variants.map(q => get(request, 'search.getResults', { q, n: 50, p: 1 })))
+      : [],
   ]);
-  const top = list(auto?.topmatch)[0];
+  const regular = trackResponses.map(r => tracks(r));
+  const tops = list(auto?.topmatch ?? auto?.topMatch);
+  const top = tops[0];
   const catalog = mergeArtists(query, [
     ...directory.flatMap(r => cards(r?.artists ?? r)),
     ...cards(auto?.artists),
-    ...cards(top?.type === 'artist' ? [top] : []),
+    ...cards(tops.filter(t => t?.type === 'artist')),
+    ...credited(auto?.songs),
+    ...credited(auto?.albums),
+    ...trackResponses.flatMap(credited),
   ]);
   if (isArtist && !catalog.length && variants.length === 1 && query.includes(' ')) {
     const surname = query.split(/\s+/).at(-1)!;
@@ -270,13 +314,23 @@ export async function discover(request: Get, input: string, mode: SearchMode): P
       catalog.push(...mergeArtists(query, cards(backup?.artists ?? backup)));
     }
   }
+  // Some catalog regions expose only the older, unversioned artist directory.
+  if (isArtist && !catalog.length && (mode === 'Artists' || !regular.flat().length)) {
+    const url = endpoint('search.getArtistResults', { q: query, p: 1, n: 40 }).replace(
+      '&api_version=4',
+      ''
+    );
+    const backup = await request(url).catch(() => null);
+    catalog.push(...mergeArtists(query, cards(backup?.data?.results ?? backup?.artists ?? backup)));
+  }
   const suggestions = tracks(auto?.songs);
   const core = distinct([...regular.flat(), ...suggestions]);
-  const exact = catalog.find(a => variants.some(q => sameName(q, a.name)));
+  if (isArtist && catalog.length) onArtists?.(catalog);
+  const exact = catalog.filter(a => variants.some(q => sameName(q, a.name)));
   const best = albums(auto?.albums).find(a => variants.some(q => sameName(a.name, q)));
   const playlist = list(auto?.playlists)[0];
   let extras: Track[] = [];
-  if (mode === 'Movies' || (mode === 'All' && best && !exact && top?.type !== 'song')) {
+  if (mode === 'Movies' || (mode === 'All' && best && !exact.length && top?.type !== 'song')) {
     const found =
       mode === 'Movies' ? await get(request, 'search.getAlbumResults', { q: query, n: 15, p: 1 }) : null;
     const records = distinct([...(best ? [best] : []), ...albums(found)]).slice(0, 3);
@@ -292,21 +346,25 @@ export async function discover(request: Get, input: string, mode: SearchMode): P
     extras = tracks(body?.list ?? body?.songs);
   }
   // Never select the first surname match as though it were an exact identity.
-  const profile = exact ? await artistProfile(request, exact, false) : undefined;
-  const all = distinct([...(profile?.songs ?? []), ...extras, ...core]);
+  // Keep separate IDs for namesakes and avoid losing results to an empty first profile.
+  const profiles = await Promise.all(
+    exact.slice(0, 2).map(artist => artistProfile(request, artist, false))
+  );
+  const fromProfiles = profiles.flatMap(profile => profile.songs);
+  const all = distinct([...fromProfiles, ...extras, ...core]);
   const artists = isArtist ? mergeArtists(query, [...catalog, ...artistsFromSongs(all, catalog)]) : [];
   const songs =
     mode === 'Movies'
       ? distinct(extras)
-      : mode === 'Artists' && profile
-        ? distinct([...profile.songs, ...all.filter(s => names(s.artist).some(a => sameName(a, query)))])
+      : mode === 'Artists' && profiles.length
+        ? distinct([...fromProfiles, ...all.filter(s => names(s.artist).some(a => sameName(a, query)))])
         : mode === 'Composers'
           ? all.filter(s => names(s.composer ?? '').some(n => fold(n).includes(fold(query))))
           : mode === 'Artists'
             ? all.filter(
                 s =>
                   names(s.artist).some(a => fold(a).includes(fold(query)) || sameName(a, query)) ||
-                  profile?.songs.some(t => t.id === s.id)
+                  fromProfiles.some(t => t.id === s.id)
               )
             : all;
   return { artists, songs };

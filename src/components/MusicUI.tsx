@@ -5,7 +5,7 @@ import { usePrefs } from '../contexts/Preferences';
 
 export function Transition({ children, scene }: { children: React.ReactNode; scene: string }) {
   const { runtime } = usePrefs();
-  const value = useRef(new Animated.Value(runtime.motion ? 0 : 1)).current;
+  const value = useRef(new Animated.Value(1)).current;
   const last = useRef<string | null>(null);
   useEffect(() => {
     const changed = last.current !== scene;
@@ -23,7 +23,6 @@ export function Transition({ children, scene }: { children: React.ReactNode; sce
     <Animated.View
       style={{
         flex: 1,
-        opacity: value,
         transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [7, 0] }) }],
       }}
     >

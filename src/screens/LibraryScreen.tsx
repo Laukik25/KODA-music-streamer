@@ -9,6 +9,7 @@ import { allowed, cleanSong } from '../utils/discovery';
 import { fold, searchable } from '../utils/search';
 import { appendLists, moveRow } from '../utils/spotify';
 import { MusicService } from '../services/MusicService';
+import { libraryGroups, type Group } from '../utils/libraryGroups';
 import { SwipeRow } from '../components/SwipeRow';
 import { SpotifyImport } from '../components/SpotifyImport';
 import { Chip, Cover, IconButton, Transition, ui } from '../components/MusicUI';
@@ -70,7 +71,7 @@ function PlaylistCover({ list, accent, compact }: { list: Playlist; accent: stri
   );
 }
 
-type Sort = 'Saved' | 'A–Z' | 'Size';
+type Sort = 'Saved' | 'A-Z' | 'Size';
 export function LibraryScreen({
   playlists,
   viewingPlaylistId,
@@ -86,6 +87,7 @@ export function LibraryScreen({
 }: Props) {
   const { p, runtime } = usePrefs();
   const { activeSong } = usePlayer();
+  const [collapsed, collapse] = useState<Group[]>([]);
   const [sort, order] = useState<Sort>('Saved');
   const [query, search] = useState('');
   const [editing, edit] = useState(false);
@@ -120,13 +122,14 @@ export function LibraryScreen({
     return lists.sort(
       (a, b) =>
         Number(!!b.pinned) - Number(!!a.pinned) ||
-        (sort === 'A–Z'
+        (sort === 'A-Z'
           ? a.name.localeCompare(b.name)
           : sort === 'Size'
             ? b.songs.length - a.songs.length
             : 0)
     );
   }, [playlists, sort, key, current]);
+  const grouped = useMemo(() => libraryGroups(filtered, collapsed, !!key), [filtered, collapsed, key]);
   const songs = useMemo(() => {
     const entries = current?.songs ?? [];
     return key ? entries.filter(s => searchable(s).both.includes(key)) : entries;
@@ -134,7 +137,16 @@ export function LibraryScreen({
   const count = useMemo(() => playlists.reduce((sum, l) => sum + l.songs.length, 0), [playlists]);
   const modify = (id: string, change: (p: Playlist) => Playlist) =>
     save(rows => rows.map(row => (row.id === id ? change(row) : row)));
-  const pin = (list: Playlist) => void modify(list.id, row => ({ ...row, pinned: !row.pinned }));
+  const pin = (list: Playlist) => {
+    collapse(old =>
+      old.filter(
+        group =>
+          group !==
+          (list.pinned ? (/^(sp-|web-|imported-)/.test(list.id) ? 'Imported' : 'My playlists') : 'Pinned')
+      )
+    );
+    void modify(list.id, row => ({ ...row, pinned: !row.pinned }));
+  };
   const move = (song: Song, other: Song) =>
     current && void modify(current.id, l => ({ ...l, songs: moveRow(l.songs, song.id, other.id) }));
   const trash = (list: Playlist) =>
@@ -154,6 +166,7 @@ export function LibraryScreen({
         ? await modify(current.id, l => ({ ...l, name: name.trim() }))
         : await onCreatePlaylist(name.trim());
       if (ok) {
+        collapse([]);
         rename(false);
         search('');
       }
@@ -366,6 +379,7 @@ export function LibraryScreen({
                   if (ok) {
                     search('');
                     order('Saved');
+                    collapse([]);
                   }
                   return ok;
                 })
@@ -383,7 +397,8 @@ export function LibraryScreen({
           </View>
           {field}
           <FlatList
-            data={filtered}
+            data={grouped}
+            removeClippedSubviews={false}
             keyExtractor={l => l.id}
             keyboardShouldPersistTaps="handled"
             windowSize={7}
@@ -413,17 +428,28 @@ export function LibraryScreen({
                       </LinearGradient>
                     </Pressable>
                   )}
-                <View style={[ui.row, { gap: 8, marginVertical: 16 }]}>
-                  {(['Saved', 'A–Z', 'Size'] as const).map(label => (
-                    <Chip
-                      key={label}
-                      color={accent}
-                      label={label}
-                      selected={sort === label}
-                      press={() => order(label)}
-                    />
-                  ))}
-                </View>
+                {!!filtered.length && (
+                  <View style={[ui.row, { justifyContent: 'space-between', marginTop: 16 }]}>
+                    <Text style={ui.eyebrow}>{key ? 'SEARCH RESULTS' : 'PLAYLISTS'}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Sort playlists"
+                      onPress={() =>
+                        Alert.alert('Sort playlists', undefined, [
+                          { text: 'Saved order', onPress: () => order('Saved') },
+                          { text: 'A to Z', onPress: () => order('A-Z') },
+                          { text: 'Most tracks', onPress: () => order('Size') },
+                        ])
+                      }
+                      style={[ui.row, { gap: 6, paddingVertical: 8 }]}
+                    >
+                      <Ionicons name="swap-vertical" size={16} color={accent} />
+                      <Text style={{ color: accent, fontWeight: '600' }}>
+                        {sort === 'Size' ? 'Most tracks' : sort === 'Saved' ? 'Saved order' : 'A-Z'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
               </View>
             }
             ListEmptyComponent={
@@ -433,37 +459,87 @@ export function LibraryScreen({
                   : 'Create a playlist or bring your lists over from Spotify.'}
               </Text>
             }
-            renderItem={({ item }) => (
-              <View style={[ui.row, { marginBottom: p.compact ? 10 : 15 }]}>
-                <Pressable
-                  style={[ui.row, { flex: 1 }]}
-                  onPress={() => open(item.id)}
-                  onLongPress={() => onPlayAll(item.songs, true)}
+            renderItem={({ item: row }) => {
+              if (row.kind === 'section') {
+                const closed = collapsed.includes(row.name) && !key;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: !closed }}
+                    disabled={!!key}
+                    onPress={() =>
+                      collapse(old =>
+                        old.includes(row.name) ? old.filter(name => name !== row.name) : [...old, row.name]
+                      )
+                    }
+                    style={[ui.row, { gap: 9, paddingVertical: 14 }]}
+                  >
+                    <Ionicons
+                      name={
+                        row.name === 'Pinned'
+                          ? 'pin'
+                          : row.name === 'Imported'
+                            ? 'cloud-done-outline'
+                            : 'albums-outline'
+                      }
+                      color={accent}
+                      size={19}
+                    />
+                    <Text style={[ui.title, { fontSize: 18, flex: 1 }]}>{row.name}</Text>
+                    <Text style={ui.caption}>{row.count}</Text>
+                    {!key && (
+                      <Ionicons
+                        name={closed ? 'chevron-forward' : 'chevron-down'}
+                        size={17}
+                        color="#aaaabb"
+                      />
+                    )}
+                  </Pressable>
+                );
+              }
+              const item = row.playlist;
+              return (
+                <View
+                  style={[
+                    ui.row,
+                    {
+                      backgroundColor: '#17171d',
+                      padding: 10,
+                      borderRadius: 18,
+                      marginBottom: p.compact ? 6 : 9,
+                    },
+                  ]}
                 >
-                  <PlaylistCover list={item} accent={accent} compact={p.compact} />
-                  <View style={ui.text}>
-                    <Text numberOfLines={1} style={ui.title}>
-                      {item.name}
-                    </Text>
-                    <Text numberOfLines={1} style={ui.caption}>
-                      {item.songs.length} tracks{item.id.startsWith('sp-') ? ' · Spotify' : ''}
-                    </Text>
-                  </View>
-                </Pressable>
-                <IconButton
-                  label={(item.pinned ? 'Unpin ' : 'Pin ') + item.name}
-                  icon={item.pinned ? 'pin' : 'pin-outline'}
-                  color={item.pinned ? accent : '#9999aa'}
-                  press={() => pin(item)}
-                />
-                <IconButton
-                  icon="play-circle-outline"
-                  label={'Play ' + item.name}
-                  disabled={!item.songs.length}
-                  press={() => onPlayAll(item.songs, false)}
-                />
-              </View>
-            )}
+                  <Pressable
+                    style={[ui.row, { flex: 1 }]}
+                    onPress={() => open(item.id)}
+                    onLongPress={() => onPlayAll(item.songs, true)}
+                  >
+                    <PlaylistCover list={item} accent={accent} compact={p.compact} />
+                    <View style={ui.text}>
+                      <Text numberOfLines={1} style={ui.title}>
+                        {item.name}
+                      </Text>
+                      <Text numberOfLines={1} style={ui.caption}>
+                        {item.songs.length} tracks{item.id.startsWith('sp-') ? ' · Spotify' : ''}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <IconButton
+                    label={(item.pinned ? 'Unpin ' : 'Pin ') + item.name}
+                    icon={item.pinned ? 'pin' : 'pin-outline'}
+                    color={item.pinned ? accent : '#9999aa'}
+                    press={() => pin(item)}
+                  />
+                  <IconButton
+                    icon="play-circle-outline"
+                    label={'Play ' + item.name}
+                    disabled={!item.songs.length}
+                    press={() => onPlayAll(item.songs, false)}
+                  />
+                </View>
+              );
+            }}
           />
         </>
       )}

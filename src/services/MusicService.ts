@@ -42,9 +42,9 @@ class MusicService {
     }
   }
 
-  private static async fetchJSON(url: string) {
+  private static async fetchJSON(url: string,signal?:AbortSignal) {
     try {
-      const response = await axios.get(url,{timeout:9000});
+      const response = await axios.get(url,{timeout:9000,signal});
       let data = response.data;
       if (typeof data === 'string') {
         const firstBrace = data.indexOf('{');
@@ -105,8 +105,16 @@ class MusicService {
     return parseTimedLines(lrc);
   }
 
-  static lookup(query:string,mode:SearchMode='All') {
-    return discover(url=>this.fetchJSON(url),query,mode);
+  static async lookup(query:string,mode:SearchMode='All',signal?:AbortSignal,onArtists?:(rows:Artist[])=>void) {
+    let received=false,attempted=false;
+    const result=await discover(async url=>{
+      if(signal?.aborted)return null;
+      attempted=true;
+      const body=await this.fetchJSON(url,signal);
+      if(body&&typeof body==='object'&&!body.error)received=true;
+      return body;
+    },query,mode,onArtists);
+    return {...result,unavailable:attempted&&!received};
   }
   static async search(query:string,mode:SearchMode='All'):Promise<Song[]> {
     return (await this.lookup(query,mode)).songs;

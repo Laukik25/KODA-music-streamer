@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Alert, AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import TrackPlayer, { Event } from '@rntp/player';
-import {usePrefs} from '../contexts/Preferences';
+import { usePrefs } from '../contexts/Preferences';
 import { Theme } from '../theme';
 import { formatTime } from '../utils/timeFormat';
 
 export function SleepTimer({ accentColor }: { accentColor: string }) {
-  const {p}=usePrefs();
+  const { p } = usePrefs();
   const [open, setOpen] = useState(false);
   const [timer, setTimer] = useState(() => TrackPlayer.getSleepTimer());
 
@@ -41,7 +41,7 @@ export function SleepTimer({ accentColor }: { accentColor: string }) {
           TrackPlayer.sleepAfterMediaItemAtIndex(index);
           setTimer({ type: 'mediaItem', index });
         } else {
-          TrackPlayer.sleepAfterTime(minutes * 60,{fadeOutSeconds:p.sleepFade});
+          TrackPlayer.sleepAfterTime(minutes * 60, { fadeOutSeconds: p.sleepFade });
           setTimer({ type: 'time', remainingSeconds: minutes * 60, fadeOutSeconds: p.sleepFade });
         }
       }
@@ -51,17 +51,30 @@ export function SleepTimer({ accentColor }: { accentColor: string }) {
     }
   }
 
-  const status = timer?.type === 'time' ? formatTime(timer.remainingSeconds) + ' remaining'
-    : timer ? 'Ends after track ' + (timer.index + 1) : 'Off';
+  const status =
+    timer?.type === 'time'
+      ? formatTime(timer.remainingSeconds) + ' remaining'
+      : timer
+        ? 'Ends after track ' + (timer.index + 1)
+        : 'Off';
   return (
     <>
-      <Pressable accessibilityRole="button" accessibilityLabel={timer ? 'Sleep timer on' : 'Sleep timer'}
-        hitSlop={6} style={styles.button} onPress={() => setOpen(true)}>
-        <Ionicons name="moon-outline" size={24} color={timer ? accentColor : Theme.colors.textPrimary} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={timer ? 'Sleep timer on' : 'Sleep timer'}
+        hitSlop={6}
+        style={styles.button}
+        onPress={() => setOpen(true)}
+      >
+        <Ionicons name="time-outline" size={24} color={timer ? accentColor : Theme.colors.textPrimary} />
       </Pressable>
       <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
         <View style={styles.overlay}>
-          <Pressable accessibilityLabel="Close timer" style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} />
+          <Pressable
+            accessibilityLabel="Close timer"
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpen(false)}
+          />
           <View style={styles.sheet}>
             <Text style={styles.heading}>Sleep timer</Text>
             <Text style={styles.status}>{status}</Text>
@@ -88,7 +101,13 @@ export function SleepTimer({ accentColor }: { accentColor: string }) {
 const styles = StyleSheet.create({
   button: { padding: 9, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 12 },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
-  sheet: { backgroundColor: Theme.colors.cardBackground, padding: 24, paddingBottom: 40, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  sheet: {
+    backgroundColor: Theme.colors.cardBackground,
+    padding: 24,
+    paddingBottom: 40,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+  },
   heading: { fontSize: 23, fontWeight: '700', color: '#fff' },
   status: { fontSize: 15, color: Theme.colors.textSecondary, marginVertical: 12 },
   option: { paddingVertical: 15, color: '#fff', fontSize: 17 },

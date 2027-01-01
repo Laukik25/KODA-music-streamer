@@ -35,7 +35,7 @@ const modules={
   './Preferences':{usePrefs},'../contexts/Preferences':{usePrefs},'../contexts/PlayerContext':{usePlayer},
   '../services/MusicService':{},'../services/testTracks':{practiceEnabled:false},'../theme':{Theme:{colors:{}}},
 };
-for (const path of ['utils/search','utils/catalog','utils/releases','utils/spotify','utils/preferences','utils/discovery','utils/taps','utils/words','utils/backup',
+for (const path of ['utils/libraryGroups','utils/search','utils/catalog','utils/releases','utils/spotify','utils/preferences','utils/discovery','utils/taps','utils/words','utils/backup',
   'utils/timeFormat','utils/playerGesture','utils/testClip','services/LibraryStore']){
   modules['../'+path]=require('../.test-build/'+path);
 }
@@ -58,7 +58,7 @@ component('components/MusicUI');
 const {UpNext}=component('components/UpNext');
 component('components/SpotifyImport');
 const {LibraryScreen}=component('screens/LibraryScreen');
-component('components/SleepTimer');
+const {SleepTimer}=component('components/SleepTimer');
 component('components/Artwork');
 const {SpicyLyrics}=component('components/SpicyLyrics');
 component('contexts/ReleaseAlerts');
@@ -73,7 +73,7 @@ function render(tree, result={text:[],nodes:[]}) {
   if(typeof tree.type==='function')return render(tree.type(tree.props),result);
   assert.ok(tree.type,'missing component');
   result.nodes.push(tree);
-  if(tree.type==='FlatList')tree.props.data.forEach((item,index)=>render(tree.props.renderItem({item,index}),result));
+  if(tree.type==='FlatList'){render(tree.props.ListHeaderComponent,result);tree.props.data.forEach((item,index)=>render(tree.props.renderItem({item,index}),result));if(!tree.props.data.length)render(tree.props.ListEmptyComponent,result);}
   return render(tree.props.children,result);
 }
 for(const page of ['Settings','Modes','Sound','Display','Gestures','Discovery','Performance','Library & privacy','Diagnostics']){
@@ -212,7 +212,7 @@ test('an empty mood shows inline feedback only, and a late request cannot erase 
   let alerts=0;
   reactNative.Alert={alert:()=>alerts++};
   modules['../services/MusicService'].MusicService={searchTracks:async term=>term.includes('dance')?slow.promise:[],search:async()=>[]};
-  react.useState=x=>[x,value=>changes.push(value)];
+  react.useState=x=>[x==='For you'?'Moods':x,value=>changes.push(value)];
   try{
     p=preferences({});
     const view=render(ListeningHome({lists,accent:p.accent,search:no,settings:no,expand:no,open:no}));
@@ -224,4 +224,64 @@ test('an empty mood shows inline feedback only, and a late request cannot erase 
     assert.ok(!changes.some(Array.isArray));
     assert.equal(alerts,0);
   }finally{react.useState=original;delete modules['../services/MusicService'].MusicService;}
+});
+test('Search input, clear, scrolling and retry use one stable list with no opacity transition',()=>{
+  p=preferences({});
+  let dismissed=0,query='',submits=0;
+  reactNative.Keyboard={dismiss:()=>dismissed++};
+  const screen=(options={})=>render(SearchScreen({recent:[fixture],songs:[],searchQuery:query,local:[],mode:'All',accentColor:p.accent,
+    setSearchQuery:value=>query=value,onSearch:()=>submits++,...options}));
+  const assertLayout=view=>{
+    const list=view.nodes.find(n=>n.props.testID==='search-list');
+    assert.equal(view.nodes.filter(n=>n.type==='FlatList').length,1);
+    assert.equal(list.props.removeClippedSubviews,false);
+    assert.equal(list.props.keyboardDismissMode,'on-drag');
+    assert.equal(list.props.keyboardShouldPersistTaps,'handled');
+    assert.equal(view.nodes.filter(n=>n.type==='TextInput').length,1);
+    assert.equal(view.nodes.find(n=>n.props.testID==='search-screen').props.style.opacity,undefined);
+    return list;
+  };
+  for(let i=0;i<10;i++){
+    const initial=screen();
+    assert.equal(assertLayout(initial).props.data.length,1);
+    initial.nodes.find(n=>n.type==='TextInput').props.onChangeText('Enigma');
+    const loading=screen({loading:true});assertLayout(loading);
+    loading.nodes.find(n=>n.props.accessibilityLabel==='Clear search').props.onPress();
+    assert.equal(query,'');
+    assert.equal(assertLayout(screen()).props.data[0].id,fixture.id);
+  }
+  query='Enigma';
+  const failed=screen({unavailable:true,searched:true});
+  assertLayout(failed);
+  assert.ok(failed.text.some(t=>t.includes('catalog did not respond')));
+  failed.nodes.find(n=>n.type==='Pressable'&&n.props.children.some(c=>c?.props?.children?.includes('Retry search'))).props.onPress();
+  assert.equal(submits,1);
+  assert.equal(dismissed,11);
+});
+test('a vertical drag on a search result does not capture the row swipe gesture',()=>{
+  p=preferences({swipeQueue:true});
+  const view=render(SearchScreen({recent:[],songs:[fixture],searchQuery:'Example',local:[],mode:'All',accentColor:p.accent}));
+  const capture=view.nodes.find(n=>n.props.onMoveShouldSetPanResponderCapture).props.onMoveShouldSetPanResponderCapture;
+  for(const dy of [120,-120])assert.equal(capture(null,{dx:27,dy,numberActiveTouches:1}),false);
+  assert.equal(capture(null,{dx:77,dy:3,numberActiveTouches:1}),true);
+});
+test('Home groups modes, recommendations and history, and the sleep timer uses a clock',()=>{
+  p=preferences({});
+  const view=render(ListeningHome({lists,accent:p.accent,search:no,settings:no,expand:no,open:no}));
+  for(const tag of ['For you','Moods','Recent'])assert.ok(view.text.includes(tag));
+  assert.ok(!view.text.includes('Driving'));
+  assert.ok(!view.text.includes('Dance'));
+  const timer=render(SleepTimer({accentColor:p.accent}));
+  assert.ok(timer.nodes.some(n=>n.type==='Icon'&&n.props.name==='time-outline'));
+  assert.ok(!timer.nodes.some(n=>n.props.name==='moon-outline'));
+});
+test('search render failure can be reset without exiting to Home',()=>{
+  react.Component=class {constructor(props){this.props=props;} setState(state){this.state=state;}};
+  const {SearchBoundary}=component('components/SearchBoundary');
+  let reset=0;
+  const boundary=new SearchBoundary({children:'Search',reset:()=>reset++});
+  boundary.state=SearchBoundary.getDerivedStateFromError();
+  const view=render(boundary.render());
+  view.nodes.find(n=>n.type==='Pressable').props.onPress();
+  assert.equal(reset,1);assert.equal(boundary.render(),'Search');
 });

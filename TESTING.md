@@ -2,6 +2,19 @@
 
 Use KODA Dev for these checks. The standard app and its saved library stay separate. Use an internet connection and tracks you have permission to play. Automated tests use simulated data.
 
+## Version 1.2.1 Dev checks
+
+Check for **v1.2.1** beside the KODA logo before testing. Run these checks on a phone with the Android keyboard open and closed.
+
+| Case | Action | Expected |
+|---|---|---|
+| B1 | Swipe up and down in Search with an empty field, a partial query and a long result list | The search bar and bottom tabs remain available. A vertical drag never queues a song |
+| B2 | Type a query and tap the cross immediately. Repeat while results are loading and after they appear | The empty Search page returns. Older requests cannot repopulate it |
+| B3 | Search for Enigma in both All and Artists, then open an artist | Artist cards appear when the catalog returns matching identities or credits. Catalog failures offer a retry |
+| B4 | Switch among Search, Home, Library and the full player during a lookup | No transparent page or modal blocks navigation. Home shows no automatic recommendation alert |
+| B5 | Select Moods, Recent and For you. Change mode from the button beside the greeting | Mood searches keep the player mode. The sleep timer has a clock icon |
+| B6 | Collapse a playlist group, search for a hidden list and clear the filter | Matching lists are visible while searching. Clearing restores the collapsed groups |
+
 ## Version 1.2 checks
 
 | Case | Action | Expected |

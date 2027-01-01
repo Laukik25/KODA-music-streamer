@@ -1,6 +1,6 @@
 import { suggest, vocabulary, voiceIntent, names } from '../utils/search';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Cover } from '../components/MusicUI';
+import { Cover, IconButton, ui } from '../components/MusicUI';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,7 +12,7 @@ import { Chip, s } from '../components/Settings';
 import { allowed, daily, dedupe, mood, shuffle } from '../utils/discovery';
 import { formatTime } from '../utils/timeFormat';
 import { SwipeRow } from '../components/SwipeRow';
-import { modes } from '../utils/preferences';
+type Shelf = 'For you' | 'Moods' | 'Recent';
 import type { Playlist, Song } from '../types';
 
 type Props = {
@@ -26,6 +26,7 @@ type Props = {
 export function ListeningHome({ lists, search, open, expand, settings, accent }: Props) {
   const { p, device, heard, update, timer, startTimer, active } = usePrefs();
   const { playSong, skip, activeSong, isPlaying, togglePlay } = usePlayer();
+  const [shelf, selectShelf] = useState<Shelf>('For you');
   const [remaining, setRemaining] = useState(0);
   const [newSongs, setNewSongs] = useState<Song[]>([]);
   const [busy, setBusy] = useState(false);
@@ -61,8 +62,7 @@ export function ListeningHome({ lists, search, open, expand, settings, accent }:
   const big = p.mode === 'Family' || p.mode === 'Driving';
   const start = (rows: Song[], randomize = false) => {
     const list = randomize ? shuffle(rows, p.smart) : rows;
-    if (!list.length)
-      return Alert.alert('No tracks yet', 'Search for music or change your discovery filters.');
+    if (!list.length) return search();
     void playSong(list[0], list);
   };
   const find = async (term: string) => {
@@ -201,200 +201,272 @@ export function ListeningHome({ lists, search, open, expand, settings, accent }:
       </Pressable>
     </SwipeRow>
   );
-  const quick = () =>
-    start(lists.find(l => l.id === p.favourite)?.songs.filter(s => allowed(s, p)) ?? liked, true);
+  const favourite = lists.find(l => l.id === p.favourite)?.songs.filter(s => allowed(s, p)) ?? [];
+  const picks = big && favourite.length ? favourite : mix.length ? mix : liked.length ? liked : library;
+  const recents = local
+    .map(row => row.song)
+    .filter(s => allowed(s, p))
+    .slice(0, 20);
+  const primary = activeSong ?? picks[0];
+  const greeting =
+    hour < 5 ? 'Late night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const categories: Shelf[] = big ? ['For you', 'Recent'] : ['For you', 'Moods', 'Recent'];
+  const section = categories.includes(shelf) ? shelf : 'For you';
+  const head = (title: string, action?: string, press?: () => void) => (
+    <View style={[s.row, { marginTop: 8 }]}>
+      <Text style={[s.title, { fontSize: 19 }]} numberOfLines={1}>
+        {title}
+      </Text>
+      {action && (
+        <Pressable onPress={press} hitSlop={8}>
+          <Text style={{ color: accent, fontWeight: '700' }}>{action}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: 20 }}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8, paddingVertical: 6 }}
+      <View style={[s.row, { paddingHorizontal: 20, marginBottom: 4 }]}>
+        <Text style={[ui.heading, { fontSize: 26 }]} numberOfLines={1}>
+          {greeting}
+        </Text>
+        <Pressable
+          accessibilityLabel="Choose listening mode"
+          onPress={settings}
+          style={[
+            ui.row,
+            {
+              backgroundColor: '#1d1d24',
+              paddingVertical: 10,
+              paddingHorizontal: 13,
+              borderRadius: 22,
+              gap: 6,
+            },
+          ]}
         >
-          {modes.map(mode => (
-            <Chip
-              key={mode}
-              label={mode}
-              selected={mode === p.mode}
-              onPress={() => {
-                if (mode !== p.mode) {
-                  setNotice('');
-                  update({ mode });
-                }
-              }}
-            />
-          ))}
-        </ScrollView>
+          <Ionicons name="options-outline" color={accent} size={16} />
+          <Text style={{ color: 'white', fontWeight: '600' }}>{p.mode}</Text>
+          <Ionicons name="chevron-down" size={13} color="#aaa" />
+        </Pressable>
+      </View>
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 18,
+          paddingHorizontal: 20,
+          borderBottomWidth: 1,
+          borderColor: '#26262f',
+        }}
+      >
+        {categories.map(tag => (
+          <Pressable
+            key={tag}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: section === tag }}
+            onPress={() => selectShelf(tag)}
+            style={{
+              paddingVertical: 12,
+              borderBottomWidth: 2,
+              borderColor: section === tag ? accent : 'transparent',
+            }}
+          >
+            <Text style={[ui.title, { fontSize: 15, color: section === tag ? '#fff' : '#9c9cab' }]}>
+              {tag}
+            </Text>
+          </Pressable>
+        ))}
       </View>
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 125 }}
+        key={section}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 110, paddingTop: 12 }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={s.row}>
-          <Text style={[s.title, { fontSize: 28, letterSpacing: -1 }]}>
-            {hour < 5
-              ? 'Late night'
-              : hour < 12
-                ? 'Good morning'
-                : hour < 17
-                  ? 'Good afternoon'
-                  : 'Good evening'}
-          </Text>
-          <Pressable
-            accessibilityLabel="Choose listening mode"
-            onPress={settings}
-            style={[s.chip, { paddingHorizontal: 12 }]}
-          >
-            <Text style={{ color: accent, fontWeight: '700' }}>{p.mode}</Text>
-          </Pressable>
-        </View>
         {!device.online && <Text style={s.detail}>Connect to the internet to stream.</Text>}
-        <LinearGradient
-          colors={p.mode === 'Sleep' ? ['#000', '#000'] : [accent + '42', '#17171C']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{ padding: 20, borderRadius: 26, marginVertical: 12 }}
-        >
-          <Text style={{ color: accent, fontSize: 11, fontWeight: '800', letterSpacing: 2 }}>
-            {p.mode === 'Family' ? 'FAVOURITES' : p.mode === 'Driving' ? 'ON THE ROAD' : 'YOUR DAILY MIX'}
-          </Text>
-          <Pressable onPress={activeSong ? expand : () => search()}>
-            <Text style={[s.title, { fontSize: 26, marginVertical: 10 }]} numberOfLines={2}>
-              {activeSong?.title || (mix.length ? 'Discover today' : 'Find your first track')}
-            </Text>
-            <Text style={{ color: '#d3d3da', fontSize: 15 }} numberOfLines={1}>
-              {activeSong?.artist ||
-                (mix.length ? mix.length + ' picks for you' : 'Search, like a track and build a mix')}
-            </Text>
-          </Pressable>
-          {activeSong && (
-            <View style={[s.row, { marginTop: 14, justifyContent: 'space-evenly' }]}>
-              {(['prev', 'toggle', 'next'] as const).map(action => (
-                <Pressable
-                  accessibilityLabel={action}
-                  key={action}
-                  style={{
-                    padding: 14,
-                    borderRadius: 48,
-                    backgroundColor: action === 'toggle' ? accent : '#ffffff15',
-                  }}
-                  onPress={() => (action === 'toggle' ? togglePlay() : skip(action))}
-                >
-                  <Ionicons
-                    size={big ? 38 : 26}
-                    color={action === 'toggle' ? 'black' : 'white'}
-                    name={
-                      action === 'toggle'
-                        ? isPlaying
-                          ? 'pause'
-                          : 'play'
-                        : action === 'prev'
-                          ? 'play-skip-back'
-                          : 'play-skip-forward'
-                    }
+        {section === 'For you' ? (
+          <>
+            <LinearGradient
+              colors={p.mode === 'Sleep' ? ['#161620', '#121219'] : [accent + '42', '#201d2a', '#15151e']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{ padding: 17, borderRadius: 24, gap: 12 }}
+            >
+              <View style={ui.row}>
+                <Text style={[ui.eyebrow, { flex: 1, color: '#f3eef6' }]}>
+                  {activeSong
+                    ? isPlaying
+                      ? 'NOW PLAYING'
+                      : 'CONTINUE LISTENING'
+                    : picks.length
+                      ? 'YOUR MIX'
+                      : 'GET STARTED'}
+                </Text>
+                <IconButton icon="mic-outline" label="Voice commands" color="#fff" press={voice} />
+              </View>
+              <Pressable
+                style={ui.row}
+                onPress={() => (activeSong ? expand() : picks.length ? start(picks) : search())}
+              >
+                <Cover accent={accent} size={p.compact ? 60 : 78} uri={primary?.artwork} />
+                <View style={ui.text}>
+                  <Text style={[ui.title, { fontSize: 21, lineHeight: 26 }]} numberOfLines={2}>
+                    {primary?.title || 'Find your first song'}
+                  </Text>
+                  <Text style={[ui.caption, { fontSize: 14 }]} numberOfLines={1}>
+                    {primary?.artist || 'Search by title or artist'}
+                  </Text>
+                </View>
+              </Pressable>
+              {activeSong ? (
+                <View style={[ui.row, { justifyContent: 'center', gap: 26, marginTop: 4 }]}>
+                  <IconButton label="Previous song" icon="play-skip-back" press={() => skip('prev')} />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                    onPress={togglePlay}
+                    style={{ padding: 14, borderRadius: 36, backgroundColor: accent }}
+                  >
+                    <Ionicons name={isPlaying ? 'pause' : 'play'} color="#08080c" size={big ? 34 : 24} />
+                  </Pressable>
+                  <IconButton label="Next song" icon="play-skip-forward" press={() => skip('next')} />
+                </View>
+              ) : (
+                <Chip
+                  selected
+                  label={picks.length ? 'Play mix' : 'Search music'}
+                  onPress={() => (picks.length ? start(picks) : search())}
+                />
+              )}
+            </LinearGradient>
+            {(timer > 0 || ['Study', 'Gym', 'Sleep', 'Party'].includes(p.mode)) && (
+              <View style={s.wrap}>
+                {timer > 0 ? (
+                  <Chip label={formatTime(remaining) + ' · Cancel timer'} onPress={() => startTimer(0)} />
+                ) : p.mode === 'Sleep' ? (
+                  <Chip
+                    label="Sleep in 30 min"
+                    onPress={() => {
+                      if (!activeSong) return Alert.alert('Start playback first');
+                      TrackPlayer.sleepAfterTime(1800, { fadeOutSeconds: p.sleepFade });
+                      Alert.alert('Sleep timer set');
+                    }}
                   />
+                ) : p.mode === 'Party' ? (
+                  <Chip label="Shuffle party queue" onPress={() => start(picks, true)} />
+                ) : (
+                  <Chip
+                    label={(p.mode === 'Study' ? 'Focus · ' + p.focus : 'Workout · ' + p.workout) + ' min'}
+                    onPress={() => startTimer(p.mode === 'Study' ? p.focus : p.workout)}
+                  />
+                )}
+                {['Gym', 'Study'].includes(p.mode) && (
+                  <Chip
+                    label={p.mode === 'Gym' ? 'Workout music' : 'Instrumentals'}
+                    onPress={() => {
+                      selectShelf('Moods');
+                      void find(p.mode === 'Gym' ? 'workout' : 'instrumental');
+                    }}
+                  />
+                )}
+              </View>
+            )}
+            {!!picks.length && (
+              <>
+                {head(
+                  big && favourite.length ? 'Favourites' : mix.length ? 'Daily mix' : 'Your library',
+                  'Shuffle',
+                  () => start(picks, true)
+                )}
+                {picks.slice(0, 5).map(song => render(song, picks))}
+              </>
+            )}
+            {!big && !!visible.length && !selectedMood && (
+              <>
+                {head(source, 'Play all', () => start(visible))}
+                {visible.slice(0, 4).map(song => render(song, visible))}
+              </>
+            )}
+            {!!liked.length && !big && (
+              <Pressable
+                onPress={() => start(liked, true)}
+                style={[ui.row, ui.card, { gap: 12, marginTop: 12 }]}
+              >
+                <Ionicons name="heart" color={accent} size={21} />
+                <Text style={[ui.title, { flex: 1 }]}>Shuffle liked songs</Text>
+                <Ionicons name="shuffle" color={accent} size={20} />
+              </Pressable>
+            )}
+          </>
+        ) : section === 'Moods' ? (
+          <>
+            {head('Choose a mood')}
+            <Text style={[ui.caption, { marginBottom: 15 }]}>
+              Find music for the moment. Your listening mode stays the same.
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {[
+                ...new Set([
+                  hint,
+                  'workout',
+                  'instrumental',
+                  'chill',
+                  'dance',
+                  'acoustic',
+                  'romantic',
+                  'focus',
+                ]),
+              ].map((m, i) => (
+                <Pressable
+                  key={m}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedMood === m }}
+                  onPress={() => find(m)}
+                  style={{
+                    width: '48%',
+                    minHeight: 64,
+                    justifyContent: 'center',
+                    borderRadius: 17,
+                    padding: 15,
+                    backgroundColor: ['#292646', '#402733', '#173534', '#24324c'][i % 4],
+                    borderWidth: 1,
+                    borderColor: selectedMood === m ? accent : 'transparent',
+                  }}
+                >
+                  <Text style={ui.title}>{m[0].toUpperCase() + m.slice(1)}</Text>
                 </Pressable>
               ))}
             </View>
-          )}
-          <View style={[s.wrap, { marginBottom: 0 }]}>
-            <Chip
-              selected
-              label={big ? 'Play favourites' : mix.length ? 'Play mix' : 'Search music'}
-              onPress={() => (big ? quick() : mix.length ? start(mix) : search())}
-            />
-            <Chip label="Voice" onPress={voice} />
-            {!big && !!liked.length && <Chip label="Shuffle likes" onPress={() => start(liked, true)} />}
-          </View>
-        </LinearGradient>
-        {(p.mode === 'Study' || p.mode === 'Gym' || p.mode === 'Sleep' || !!timer) && (
-          <View style={s.wrap}>
-            {timer ? (
-              <Chip label={formatTime(remaining) + ' · Cancel'} onPress={() => startTimer(0)} />
-            ) : p.mode === 'Sleep' ? (
-              <Chip
-                label="Sleep in 30 min"
-                onPress={() => {
-                  if (!activeSong) return Alert.alert('Start playback first');
-                  TrackPlayer.sleepAfterTime(1800, { fadeOutSeconds: p.sleepFade });
-                  Alert.alert('Sleep timer set');
-                }}
-              />
-            ) : (
-              <Chip
-                label={
-                  p.mode === 'Study' ? 'Focus · ' + p.focus + ' min' : 'Workout · ' + p.workout + ' min'
-                }
-                onPress={() => startTimer(p.mode === 'Study' ? p.focus : p.workout)}
-              />
-            )}
-          </View>
-        )}
-        {p.mode === 'Gym' && (
-          <Chip label="Find workout music" onPress={() => find('high energy workout')} />
-        )}
-        {p.mode === 'Study' && (
-          <Chip label="Find instrumentals" onPress={() => find('instrumental focus')} />
-        )}
-        {p.mode === 'Party' && (
-          <Chip label="Shuffle party queue" onPress={() => start(mix.length ? mix : library, true)} />
-        )}
-        {!big && (
-          <>
-            <View style={s.row}>
-              <Text style={s.section}>For this moment</Text>
-              {busy && <Text style={s.detail}>Finding music…</Text>}
-            </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingVertical: 6 }}
-            >
-              {[
-                ...new Set([hint, 'workout', 'instrumental', 'chill', 'dance', 'acoustic', 'romantic']),
-              ].map(m => (
-                <Chip
-                  key={m}
-                  selected={(selectedMood || hint) === m}
-                  label={m[0].toUpperCase() + m.slice(1)}
-                  onPress={() => find(m)}
-                />
-              ))}
-            </ScrollView>
+            {busy && <Text style={s.detail}>Finding music…</Text>}
             {!!notice && (
               <Pressable onPress={() => find(selectedMood)}>
-                <Text style={s.detail}>{notice}</Text>
+                <Text style={s.detail}>{notice} Tap to retry.</Text>
               </Pressable>
             )}
             {!!visible.length && (
               <>
-                <Text style={s.section}>{source}</Text>
-                {visible.slice(0, 4).map(x => render(x, visible))}
+                {head(source, 'Play all', () => start(visible))}
+                {visible.slice(0, 10).map(song => render(song, visible))}
               </>
             )}
-            {!!mix.length && (
+          </>
+        ) : (
+          <>
+            {head('Recently played', recents.length ? 'Play all' : undefined, () => start(recents))}
+            {recents.length ? (
+              recents.map(song => render(song, recents))
+            ) : (
+              <Text style={s.detail}>
+                {p.privateMode
+                  ? 'History is hidden in private mode.'
+                  : 'Your recent tracks will appear here.'}
+              </Text>
+            )}
+            {!big && !!forgotten.length && (
               <>
-                <Text style={s.section}>Discover today</Text>
-                {mix.slice(0, 5).map(x => render(x, mix))}
+                {head('Rediscover your likes', 'Shuffle', () => start(forgotten, true))}
+                {forgotten.slice(0, 5).map(song => render(song, forgotten))}
               </>
             )}
-          </>
-        )}
-        {big && liked.slice(0, 6).map(x => render(x, liked))}
-        {!big && !!forgotten.length && (
-          <>
-            <Text style={s.section}>Rediscover your likes</Text>
-            <Chip label="Play rediscovered tracks" onPress={() => start(forgotten, true)} />
-            {forgotten.slice(0, 3).map(x => render(x, forgotten))}
-          </>
-        )}
-        {!p.privateMode && !!local.length && (
-          <>
-            <Text style={s.section}>Recently played</Text>
-            {local
-              .filter(h => allowed(h.song, p))
-              .slice(0, 5)
-              .map(x => render(x.song, [x.song]))}
           </>
         )}
       </ScrollView>
