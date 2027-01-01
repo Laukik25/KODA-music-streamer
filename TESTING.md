@@ -2,6 +2,19 @@
 
 Use KODA Dev for these checks. The standard app and its saved library stay separate. Use an internet connection and tracks you have permission to play. Automated tests use simulated data.
 
+## Version 1.2 checks
+
+| Case | Action | Expected |
+|---|---|---|
+| D1 | Search Pathak in All and Artists, then scroll the artist cards | Multiple names can appear independently of the top track. Check whether the live directory returns both Falguni and Shruti |
+| D2 | Search Falguni Pathak, open her card and load another page | Merged results use unique IDs. Additional pages add items when supplied by the catalog |
+| D3 | Open an album and a collaboration, follow the artist and restart | The profile remains accessible from Following. The album opens a playable track list when available |
+| D4 | Open Home repeatedly and switch Normal, Driving, Gym, Normal | No recommendation alert or blank fade. The mode selector stays in place |
+| D5 | Choose two mood chips quickly with a slow connection | A late response cannot overwrite the latest selection. Empty results keep prior picks |
+| D6 | Search a Devanagari artist name, movie, composer and year | Compare the Latin suggestion and results against catalog credits |
+| D7 | Try voice, Hum with Google and a lyric phrase | Voice search works where a recognizer exists. Google handles the latter two. Unsupported humming shows instructions |
+| D8 | Enable and deny release alerts in turn | Declining leaves alerts off. The first successful scan establishes a baseline without a notification |
+
 ## Version 1.1 checks
 
 Use a small test export, or create a JSON file with the following fictional entries. No music is required for the import checks.

@@ -1,7 +1,111 @@
 import type { Song } from '../types';
 
-export type SearchMode = 'All' | 'Songs' | 'Artists';
+export type SearchMode = 'All' | 'Songs' | 'Artists' | 'Movies' | 'Composers' | 'Year' | 'Lyrics';
 
+// Hindi and Marathi spellings share Devanagari. Keep other scripts intact.
+const letters: Record<string, string> = {
+  क: 'k',
+  ख: 'kh',
+  ग: 'g',
+  घ: 'gh',
+  ङ: 'n',
+  च: 'ch',
+  छ: 'chh',
+  ज: 'j',
+  झ: 'jh',
+  ञ: 'n',
+  ट: 't',
+  ठ: 'th',
+  ड: 'd',
+  ढ: 'dh',
+  ण: 'n',
+  त: 't',
+  थ: 'th',
+  द: 'd',
+  ध: 'dh',
+  न: 'n',
+  प: 'p',
+  फ: 'ph',
+  ब: 'b',
+  भ: 'bh',
+  म: 'm',
+  य: 'y',
+  र: 'r',
+  ल: 'l',
+  व: 'v',
+  श: 'sh',
+  ष: 'sh',
+  स: 's',
+  ह: 'h',
+  ळ: 'l',
+};
+const vowels: Record<string, string> = {
+  'ा': 'a',
+  'ि': 'i',
+  'ी': 'i',
+  'ु': 'u',
+  'ू': 'u',
+  'े': 'e',
+  'ै': 'ai',
+  'ो': 'o',
+  'ौ': 'au',
+  'ृ': 'ri',
+  '्': '',
+  'ं': 'n',
+  'ँ': 'n',
+  'ः': 'h',
+  'ॅ': 'e',
+  'ॉ': 'o',
+  अ: 'a',
+  आ: 'a',
+  इ: 'i',
+  ई: 'i',
+  उ: 'u',
+  ऊ: 'u',
+  ए: 'e',
+  ऐ: 'ai',
+  ओ: 'o',
+  औ: 'au',
+  ऋ: 'ri',
+};
+export function transliterate(text: string) {
+  const raw = text.normalize('NFD');
+  let result = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (letters[ch]) {
+      const nukta = raw[i + 1] === '़';
+      if (nukta) i++;
+      const next = raw[i + 1];
+      result += nukta && ch === 'फ' ? 'f' : nukta && ch === 'ज' ? 'z' : letters[ch];
+      if (letters[next] || next === 'ं' || next === 'ँ') result += 'a';
+    } else if (ch >= '०' && ch <= '९') result += String(ch.charCodeAt(0) - 0x966);
+    else result += vowels[ch] ?? ch;
+  }
+  return result;
+}
+export function phonetic(text: string) {
+  return transliterate(text)
+    .toLowerCase()
+    .replace(/ph/g, 'f')
+    .replace(/aa/g, 'a')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/w/g, 'v')
+    .replace(/[^a-z0-9]/g, '');
+}
+export function sameName(a: string, b: string) {
+  return fold(a) === fold(b) || (!!phonetic(a) && phonetic(a) === phonetic(b));
+}
+export function voiceIntent(value: string) {
+  const raw = value.trim().replace(/^(?:play|search for|search|find)\s+/i, '');
+  const match = raw.match(/^(.*?)\s*(?:songs?|music|tracks?)\s+(?:by|from|of)\s+(.+)$/i);
+  return {
+    query: match ? [match[2], match[1]].filter(Boolean).join(' ') : raw,
+    artist: match?.[2] ?? '',
+    searchOnly: /^(search|find)\b/i.test(value.trim()),
+  };
+}
 export function fold(text: string) {
   return text
     .normalize('NFD')
@@ -69,7 +173,7 @@ export function suggest(query: string, words: Map<string, string>) {
   const text = query.trim();
   if (!text || text.length > 100) return '';
   const result = text.replace(/[\p{L}\p{M}\p{N}’']+/gu, (word, offset) => {
-    const key = fold(word);
+    const key = fold(word.trim());
     if (key.length < 4 || key.length > 40 || words.has(key) || /^\d+$/.test(key)) return word;
     let completion = '',
       fix = '';
@@ -96,8 +200,23 @@ export function searchRows(local: Song[], online: Song[], q: string, mode: Searc
   function collect(s: Song, remote: boolean) {
     if (!s.id || ids.has(s.id)) return;
     const { title, artist, both } = searchable(s);
-    const field = mode === 'Artists' ? artist : mode === 'Songs' ? title : both;
-    const hit = tokens.every(t => field.includes(t));
+    const field =
+      mode === 'Movies'
+        ? fold(s.album ?? '')
+        : mode === 'Composers'
+          ? fold(s.composer ?? '')
+          : mode === 'Year'
+            ? (s.year ?? '')
+            : mode === 'Artists'
+              ? artist
+              : mode === 'Songs'
+                ? title
+                : both;
+    const hit =
+      tokens.every(t => field.includes(t)) ||
+      (mode === 'Artists' &&
+        (names(s.artist).some(a => sameName(a, q)) || (!!s.profileFor && sameName(s.profileFor, q)))) ||
+      (remote && ['Movies', 'Composers'].includes(mode));
     if (!hit && (!remote || mode !== 'All')) return;
     const rank =
       (mode !== 'Artists' && title === key) || (mode !== 'Songs' && artist === key)

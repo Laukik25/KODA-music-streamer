@@ -1,5 +1,7 @@
 import { Cover, Chip, IconButton, ui, Transition } from '../components/MusicUI';
-import { searchRows, suggest, vocabulary, artistSuggestions, type SearchMode } from '../utils/search';
+import { mergeArtists, artistsFromSongs, type Artist } from '../utils/catalog';
+import { tools, usePrefs } from '../contexts/Preferences';
+import { searchRows, suggest, vocabulary, transliterate, type SearchMode } from '../utils/search';
 import { SwipeRow } from '../components/SwipeRow';
 import React from 'react';
 import {
@@ -43,6 +45,8 @@ function showScreenOffHelp() {
 }
 
 interface Props {
+  directory: Artist[];
+  openArtist: (a: Artist) => void;
   searchQuery: string;
   setSearchQuery: (query: string, mode?: SearchMode) => void;
   mode: SearchMode;
@@ -58,6 +62,8 @@ interface Props {
 }
 export const SearchScreen = ({
   searchQuery,
+  directory = [],
+  openArtist,
   setSearchQuery,
   mode = 'All',
   onSearch,
@@ -71,15 +77,80 @@ export const SearchScreen = ({
   onLongPressSong,
 }: Props) => {
   const link = /^https?:/i.test(searchQuery.trim());
+  const { p } = usePrefs();
+  const lyrics = mode === 'Lyrics';
+  const alternate = transliterate(searchQuery).replace(/^ph/i, 'f');
+  const hum = async () => {
+    try {
+      if (await tools?.hum()) return;
+    } catch {}
+    Alert.alert(
+      'Hum a song',
+      'In the Google app, tap the microphone and choose Search a song. Hum the tune, then search the title in KODA.'
+    );
+  };
+  const listen = async () => {
+    try {
+      const term = await tools?.listen();
+      if (term) setSearchQuery(term.trim(), mode);
+    } catch {
+      Alert.alert('Speech recognition unavailable');
+    }
+  };
+  const submit = () => {
+    Keyboard.dismiss();
+    if (lyrics) {
+      if (searchQuery.trim())
+        void Linking.openURL(
+          'https://www.google.com/search?q=' +
+            encodeURIComponent('"' + searchQuery.trim() + '" song lyrics')
+        ).catch(() => Alert.alert('Browser unavailable'));
+      return;
+    }
+    onSearch();
+  };
   const words = React.useMemo(() => vocabulary([...local, ...songs], mode), [local, songs, mode]);
-  const suggestion = link ? '' : suggest(searchQuery, words);
+  const suggestion = link || lyrics || mode === 'Year' ? '' : suggest(searchQuery, words);
   const rows = React.useMemo(
-    () => (link ? [] : searchRows(local, songs, searchQuery, mode)),
+    () => (link || lyrics ? [] : searchRows(local, songs, searchQuery, mode)),
     [link, local, songs, searchQuery, mode]
   );
-  const artists = React.useMemo(
-    () => (mode === 'Songs' ? [] : artistSuggestions(rows, searchQuery)),
-    [mode, rows, searchQuery]
+  const artists = React.useMemo(() => {
+    if (!searchQuery.trim() || !['All', 'Artists'].includes(mode) || link) return [];
+    const followed = p.followed.filter(a => !directory.some(row => row.id && row.id === a.id));
+    const candidates = [...directory, ...followed];
+    return mergeArtists(searchQuery, [...candidates, ...artistsFromSongs(rows, candidates)]).filter(
+      a => !p.artists.includes(a.name.toLowerCase())
+    );
+  }, [mode, rows, directory, searchQuery, p]);
+  const artistButtons = (entries: Artist[]) => (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ gap: 9 }}
+    >
+      {entries.map(a => (
+        <TouchableOpacity
+          key={a.id || a.name}
+          accessibilityLabel={'Open artist ' + a.name}
+          onPress={() => {
+            Keyboard.dismiss();
+            openArtist(a);
+          }}
+          style={[
+            ui.row,
+            { gap: 8, borderRadius: 16, padding: 8, paddingRight: 14, backgroundColor: accentColor + '18' },
+          ]}
+        >
+          <Cover uri={a.image} accent={accentColor} size={38} />
+          <View>
+            <Text style={ui.eyebrow}>ARTIST</Text>
+            <Text style={ui.title}>{a.name}</Text>
+          </View>
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
   );
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -122,14 +193,23 @@ export const SearchScreen = ({
             icon={link ? 'download-outline' : 'search'}
             color={accentColor}
             label="Search"
-            press={() => {
-              Keyboard.dismiss();
-              onSearch();
-            }}
+            press={submit}
           />
           <TextInput
             style={[ui.input, { paddingHorizontal: 0 }]}
-            placeholder={mode === 'Artists' ? 'Artist name' : 'Songs, artists and albums'}
+            placeholder={
+              lyrics
+                ? 'Enter a lyric fragment'
+                : mode === 'Artists'
+                  ? 'Name or surname'
+                  : mode === 'Movies'
+                    ? 'Movie or album'
+                    : mode === 'Composers'
+                      ? 'Composer name'
+                      : mode === 'Year'
+                        ? 'Release year'
+                        : 'Songs, artists and albums'
+            }
             placeholderTextColor="#9999a8"
             value={searchQuery}
             maxLength={350}
@@ -137,14 +217,20 @@ export const SearchScreen = ({
             autoCorrect={false}
             autoCapitalize="none"
             onChangeText={v => setSearchQuery(v)}
-            onSubmitEditing={() => onSearch()}
+            onSubmitEditing={submit}
           />
+          <IconButton label="Voice search" icon="mic-outline" press={listen} />
           {!!searchQuery && (
             <IconButton icon="close-circle" label="Clear search" press={() => setSearchQuery('')} />
           )}
         </View>
-        <View style={[ui.row, { gap: 8 }]}>
-          {(['All', 'Songs', 'Artists'] as const).map(tag => (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[ui.row, { gap: 8 }]}
+        >
+          {(['All', 'Songs', 'Artists', 'Movies', 'Composers', 'Year', 'Lyrics'] as const).map(tag => (
             <Chip
               key={tag}
               color={accentColor}
@@ -155,8 +241,18 @@ export const SearchScreen = ({
               }}
             />
           ))}
-          {loading && <ActivityIndicator color={accentColor} />}
-        </View>
+        </ScrollView>
+        {loading && <ActivityIndicator color={accentColor} />}
+        {lyrics && (
+          <TouchableOpacity onPress={submit}>
+            <Text style={[ui.caption, { color: accentColor }]}>Find a song by lyrics in Google ↗</Text>
+          </TouchableOpacity>
+        )}
+        {!lyrics && alternate !== searchQuery && (
+          <TouchableOpacity onPress={() => setSearchQuery(alternate)}>
+            <Text style={[ui.title, { color: accentColor }]}>Search for {alternate}</Text>
+          </TouchableOpacity>
+        )}
         {!!suggestion && (
           <TouchableOpacity
             style={[ui.row, { paddingVertical: 4, gap: 8 }]}
@@ -169,35 +265,24 @@ export const SearchScreen = ({
             </Text>
           </TouchableOpacity>
         )}
-        {artists.length > 0 && (
-          <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
-            {artists.map(name => (
-              <TouchableOpacity
-                key={name}
-                onPress={() => setSearchQuery(name, 'Artists')}
-                style={[
-                  ui.row,
-                  {
-                    marginRight: 10,
-                    borderRadius: 24,
-                    backgroundColor: accentColor + '1c',
-                    gap: 8,
-                    paddingVertical: 10,
-                    paddingHorizontal: 14,
-                  },
-                ]}
-              >
-                <Ionicons name="person" color={accentColor} size={16} />
-                <Text style={ui.title}>{name}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        )}
+        {!!artists.length && artistButtons(artists)}
       </View>
 
       {!searchQuery.trim() ? (
         <ScrollView style={styles.dashboard} showsVerticalScrollIndicator={false}>
           <Text style={styles.greetingHeader}>{getGreeting()}</Text>
+          <View style={{ marginHorizontal: 20, marginBottom: 20, gap: 14 }}>
+            <View style={[ui.row, { gap: 8 }]}>
+              <Chip label="Hum with Google" color={accentColor} press={hum} />
+              <Chip label="Lyrics" color={accentColor} press={() => setSearchQuery('', 'Lyrics')} />
+            </View>
+            {!!p.followed.length && (
+              <>
+                <Text style={ui.eyebrow}>FOLLOWING</Text>
+                {artistButtons(p.followed)}
+              </>
+            )}
+          </View>
           {practiceEnabled && (
             <TouchableOpacity
               style={styles.testCard}
@@ -234,7 +319,7 @@ export const SearchScreen = ({
           </View>
         </ScrollView>
       ) : (
-        <Transition scene={mode + (searched ? 'done' : 'typing')}>
+        <Transition scene={mode}>
           <FlatList
             data={rows}
             keyboardShouldPersistTaps="handled"
@@ -250,7 +335,11 @@ export const SearchScreen = ({
                 </Text>
               ) : searched && !loading ? (
                 <Text style={styles.songArtist}>
-                  No results. Check your connection or try another search.
+                  {artists.length
+                    ? 'Choose an artist above to see their songs.'
+                    : mode === 'Year'
+                      ? 'Enter a four-digit year or try another year.'
+                      : 'No matching results. Try a different search.'}
                 </Text>
               ) : null
             }

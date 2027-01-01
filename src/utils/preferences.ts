@@ -89,6 +89,8 @@ export const defaults = {
   languages: [] as string[],
   blocked: [] as string[],
   artists: [] as string[],
+  followed: [] as { id: string; name: string; image: string }[],
+  releaseAlerts: false,
   familyFilter: false,
   dataSaver: false,
   lowMemory: false,
@@ -147,6 +149,29 @@ export function preferences(value: unknown): Prefs {
       const [min, max] = ranges[key];
       Object.assign(out, { [key]: Math.max(min, Math.min(max, v)) });
     }
+  }
+  if (Array.isArray(raw.followed)) {
+    const seen = new Set<string>();
+    out.followed = raw.followed.slice(0, 300).flatMap((a: any) => {
+      if (
+        !a ||
+        typeof a.name !== 'string' ||
+        !a.name.trim() ||
+        typeof a.id !== 'string' ||
+        !/^([a-z0-9_-]{1,100})?$/i.test(a.id)
+      )
+        return [];
+      const key = a.id || a.name.toLowerCase();
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [
+        {
+          id: a.id,
+          name: a.name.slice(0, 160),
+          image: typeof a.image === 'string' && /^https:\/\//i.test(a.image) ? a.image.slice(0, 1024) : '',
+        },
+      ];
+    });
   }
   if (modes.includes(raw.mode)) out.mode = raw.mode;
   if (skins.includes(raw.skin)) out.skin = raw.skin;

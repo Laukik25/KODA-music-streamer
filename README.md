@@ -4,7 +4,11 @@ KODA is a personal React Native and Expo music player. Playback requires an inte
 
 ## Search, library and Up Next
 
-- Use **All**, **Songs** or **Artists**. Tap a suggested spelling to run that search, or choose an artist chip to narrow the results. Suggestions use a small starter vocabulary, your library and catalog results. Private mode excludes listening history.
+- **All** and **Artists** combine catalog names and song credits. Type a surname, scroll through the artist cards and tap a name for popular songs, collaborations, albums and related artists. Use **Load more songs** to request another page. Availability depends on the catalog.
+- **Follow** saves the artist under Search. The bell on a catalog artist profile controls alerts for all followed artists. The first successful check sets a baseline. With permission, KODA checks again when opened after at least six hours. Checks pause in private mode and data saver.
+- Use **Songs**, **Movies**, **Composers** and **Year** to narrow a search. Devanagari input gets a phonetic Latin alternative. Transliteration and word suggestions are approximate. Home voice commands understand phrases like “Play romantic songs by Arijit Singh”.
+- **Hum with Google** hands off to the Google app when supported. The **Lyrics** search sends your phrase to Google only when submitted. Return to KODA and search for the title you find.
+- The Home mode selector stays above the scrolling content. Empty automatic recommendations are silent. A failed mood search keeps the previous picks available.
 - In **Library**, filter by playlist, song or artist. Pin favourite lists, switch between saved order, A–Z and size, and open **Edit** to rename or move songs. Long-press a playlist to shuffle it.
 - Swipe up on the player artwork to open **Up Next**. Tap a song to jump, or use its menu to put it next, move it or remove it. The search box appears for queues with more than 12 upcoming tracks. Clear affects only upcoming tracks. Turn native shuffle off for manual ordering.
 - Pending tracks still need an online lookup. Only a limited window is prepared ahead of playback. Android can suspend background loading. Queue recovery on a cold start is limited to 250 tracks.

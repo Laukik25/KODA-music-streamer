@@ -9,6 +9,9 @@ export function cleanSong(song: Song): Song {
     ...(typeof song.catalogId === 'string' &&
       /^[\w.-]{1,128}$/.test(song.catalogId) && { catalogId: song.catalogId }),
     title: song.title,
+    ...(typeof song.album === 'string' && { album: song.album.slice(0, 500) }),
+    ...(typeof song.composer === 'string' && { composer: song.composer.slice(0, 500) }),
+    ...(typeof song.year === 'string' && /^\d{4}$/.test(song.year) && { year: song.year }),
     artist: song.artist,
     artwork: /^https:\/\//i.test(song.artwork) ? song.artwork : '',
     url: '',

@@ -20,6 +20,8 @@ export const tools = NativeModules.KodaTools as
       sound(bands: number[], level: boolean, fade: number, bitrate: number): void;
       loop(id: string, a: number, b: number): void;
       mode(shake: boolean, hide: boolean, secure: boolean): void;
+      hum(): Promise<boolean>;
+      releaseNotice(title: string, message: string): Promise<boolean>;
       listen(): Promise<string | null>;
       authenticate(): Promise<boolean>;
       exportLibrary(body: string): Promise<boolean>;

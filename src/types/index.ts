@@ -6,6 +6,10 @@ export type Song = {
   artwork: string;
   duration?: number;
   language?: string;
+  album?: string;
+  year?: string;
+  composer?: string;
+  profileFor?: string;
   explicit?: boolean;
   source?: 'spotify';
   catalogId?: string;

@@ -1,5 +1,6 @@
 import { parseTimedLines } from '../utils/words';
-import {fold,type SearchMode} from '../utils/search';
+import type {SearchMode} from '../utils/search';
+import {discover,songSearch,artistProfile,latestAlbums,moreSongs,albumTracks,tracks,type Artist} from '../utils/catalog';
 import axios from 'axios';
 import CryptoJS from 'crypto-js';
 
@@ -104,85 +105,29 @@ class MusicService {
     return parseTimedLines(lrc);
   }
 
-  // --- PERFECTED SEARCH LOGIC (Movies AND English Singles Work!) ---
-  static async search(query: string, mode:SearchMode='All'): Promise<Song[]> {
-    const cleanQuery = String(query || '').trim();
-    if(!cleanQuery)return [];
-    if(mode==='Songs')return this.searchTracks(cleanQuery);
-    const lowerQuery = cleanQuery.toLowerCase();
-    const preferredLanguages = ['hindi', 'marathi', 'english'];
-    let autoData: any = null;
-
-    try {
-      autoData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=autocomplete.get&query=${encodeURIComponent(cleanQuery)}&_format=json&ctx=web6dot0`);
-      const topMatch = autoData?.topmatch?.data?.[0];
-
-      const artists = Array.isArray(autoData?.artists?.data)?autoData.artists.data:[];
-      const exact=artists.find((row:any)=>fold(String(row.title||row.name||''))===fold(cleanQuery));
-      const artist = topMatch?.type==='artist'?topMatch:exact ?? (mode==='Artists'?artists[0]:null);
-      if(artist?.id) {
-        const artistData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&artistId=${encodeURIComponent(artist.id)}&n_song=50&_format=json&ctx=web6dot0`);
-        const tracks=this.formatSongs(artistData?.topSongs?.songs ?? artistData?.topSongs);
-        if(tracks.length)return tracks;
-      }
-      if(mode==='Artists')return this.searchTracks(cleanQuery);
-
-      if (topMatch?.type !== 'song' && autoData?.albums?.data?.length > 0) {
-        const bestAlbum = autoData.albums.data.find((a: any) =>
-           String(a.title || '').toLowerCase() === lowerQuery && preferredLanguages.includes((String(a.language || '')).toLowerCase())
-        ) || autoData.albums.data.find((a:any)=>fold(String(a.title||''))===fold(cleanQuery));
-
-        if (bestAlbum) {
-           const aData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&albumid=${bestAlbum.id}&_format=json&ctx=web6dot0`);
-           if (aData?.list || aData?.songs) {
-              const rawSongs = aData.list || aData.songs;
-              if (rawSongs.length > 0) return this.formatSongs(rawSongs);
-           }
-        }
-      }
-
-      // 3. Playlist Override
-      if (autoData?.playlists?.data?.length > 0 && /(playlist|mix|mashup)/i.test(lowerQuery)) {
-        const pData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=playlist.getDetails&listid=${autoData.playlists.data[0].id}&_format=json&ctx=web6dot0`);
-        if (pData?.list || pData?.songs) return this.formatSongs(pData.list || pData.songs);
-      }
-
-      // 4. THE ENGLISH SINGLE FALLBACK
-      // If the user searches a Western track ("Starboy", "Shape of You"), it directly grabs the song matches here!
-      if (autoData?.songs?.data?.length > 0) {
-        return this.formatSongs(autoData.songs.data);
-      }
-
-    } catch (e) {}
-
-    return this.searchTracks(cleanQuery);
+  static lookup(query:string,mode:SearchMode='All') {
+    return discover(url=>this.fetchJSON(url),query,mode);
   }
-
-  static async searchTracks(cleanQuery:string):Promise<Song[]>{
-    try {
-      const searchData = await this.fetchJSON(`https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(cleanQuery)}&n=50&p=1&_format=json&ctx=web6dot0`);
-      if (searchData?.results?.length > 0) {
-        return this.formatSongs(searchData.results);
-      }
-    } catch (e) {}
-
-    return [];
+  static async search(query:string,mode:SearchMode='All'):Promise<Song[]> {
+    return (await this.lookup(query,mode)).songs;
   }
-
+  static searchTracks(query:string):Promise<Song[]> {
+    return songSearch(url=>this.fetchJSON(url),query);
+  }
+  static profile(artist:Artist){
+    return artistProfile(url=>this.fetchJSON(url),artist);
+  }
+  static releases(artist:Artist){
+    return latestAlbums(url=>this.fetchJSON(url),artist);
+  }
+  static artistPage(artist:Artist,page:number){
+    return moreSongs(url=>this.fetchJSON(url),artist,page);
+  }
+  static album(id:string){
+    return albumTracks(url=>this.fetchJSON(url),id);
+  }
   private static formatSongs(rawList: any[]): Song[] {
-    if (!rawList || !Array.isArray(rawList)) return [];
-    return rawList.filter(song=>song?.id).map((song: any) => ({
-      id: String(song.id || ''),
-      title: MusicService.cleanText(song.song || song.title || 'Unknown Title'),
-      artist: MusicService.cleanText(song.primary_artists || song.singers ||
-        (Array.isArray(song.more_info?.artistMap?.primary_artists) && song.more_info.artistMap.primary_artists.map((a:any)=>a?.name).filter(Boolean).join(', ')) ||
-        song.artist || song.subtitle || 'Unknown Artist'),
-      language: String(song.language || ''),
-      explicit: /^(true|1)$/i.test(String(song.explicit_content ?? song.explicitContent ?? false)),
-      artwork: String(song.image || 'https://via.placeholder.com/150').replace('150x150', '500x500'),
-      url: '', 
-      duration: Number(song.duration || song.more_info?.duration || 0),
-    }));
+    return tracks(rawList);
   }
 
   static async getSongDetails(songId: string): Promise<Song | null> {

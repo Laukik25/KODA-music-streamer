@@ -189,7 +189,7 @@ function catalog() {
   const exports = {};
   vm.runInNewContext(js, {
     exports,
-    require: key => (key === '../utils/search' ? require('../.test-build/utils/search') : {}),
+    require: key => key==='../utils/catalog'?require('../.test-build/utils/catalog'):(key === '../utils/search' ? require('../.test-build/utils/search') : {}),
   });
   return exports.MusicService;
 }
@@ -214,7 +214,9 @@ test('artist search requests artist metadata even when the top match is an album
   assert.equal(rows.length, 1);
   assert.equal(rows[0].artist, 'Alice');
   assert.equal(rows[0].title, 'Sky');
-  assert.equal(calls.length, 2);
+  assert.ok(calls.some(x=>x.includes('search.getArtistResults')));
+  assert.ok(calls.some(x=>x.includes('artist.getArtistMoreSong')));
+  assert.ok(calls.some(x=>x.includes('search.getResults')));
 });
 test('song search ignores unrelated album suggestions and encodes the query', async () => {
   const service = catalog();

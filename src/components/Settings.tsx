@@ -321,7 +321,9 @@ export function Settings({ page, open, lists, replace, repair }: Props) {
                     key={mode}
                     label={mode}
                     selected={p.mode === mode}
-                    onPress={() => update({ mode })}
+                    onPress={() => {
+                      if (mode !== p.mode) update({ mode });
+                    }}
                   />
                 ))}
               </View>

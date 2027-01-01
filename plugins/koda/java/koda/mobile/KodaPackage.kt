@@ -117,6 +117,43 @@ class KodaTools(private val ctx: ReactApplicationContext) : ReactContextBaseJava
         Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4214, promise)
     @ReactMethod fun importLibrary(promise: Promise) = launch(
         Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4211, promise)
+    @ReactMethod fun hum(promise: Promise) {
+        ctx.runOnUiQueueThread {
+            val activity = ctx.currentActivity
+            if (activity == null) { promise.resolve(false); return@runOnUiQueueThread }
+            for (action in listOf("com.google.android.googlequicksearchbox.MUSIC_SEARCH", "com.google.android.apps.search.soundsearch.SHORTCUT")) {
+                try {
+                    activity.startActivity(Intent(action).setPackage("com.google.android.googlequicksearchbox"))
+                    promise.resolve(true)
+                    return@runOnUiQueueThread
+                } catch (_: android.content.ActivityNotFoundException) {
+                } catch (_: SecurityException) {}
+            }
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod fun releaseNotice(title: String, message: String, promise: Promise) {
+        try {
+            val manager = ctx.getSystemService(android.app.NotificationManager::class.java)
+            val channel = "artist_releases"
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(android.app.NotificationChannel(channel, "New releases", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            }
+            val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+            val builder = androidx.core.app.NotificationCompat.Builder(ctx, channel)
+                .setSmallIcon(ctx.resources.getIdentifier("koda_play", "drawable", ctx.packageName))
+                .setContentTitle(title).setContentText(message)
+                .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(message))
+                .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
+                .setAutoCancel(true)
+            if (launch != null) builder.setContentIntent(android.app.PendingIntent.getActivity(ctx, 726, launch,
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
+            manager.notify(726, builder.build())
+            promise.resolve(true)
+        } catch (_: Exception) { promise.resolve(false) }
+    }
+
     @ReactMethod fun listen(promise: Promise) = launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         .putExtra(RecognizerIntent.EXTRA_PROMPT, "Play, pause, next, previous or search"), 4212, promise)

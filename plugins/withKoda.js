@@ -79,6 +79,7 @@ module.exports = function withKoda(config) {
       'ACCESS_NETWORK_STATE',
       'USE_BIOMETRIC',
       'VIBRATE',
+      'POST_NOTIFICATIONS',
     ]) {
       const name = 'android.permission.' + permission;
       const list = (m['uses-permission'] ??= []);

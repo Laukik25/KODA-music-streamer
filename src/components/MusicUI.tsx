@@ -5,9 +5,12 @@ import { usePrefs } from '../contexts/Preferences';
 
 export function Transition({ children, scene }: { children: React.ReactNode; scene: string }) {
   const { runtime } = usePrefs();
-  const value = useRef(new Animated.Value(1)).current;
+  const value = useRef(new Animated.Value(runtime.motion ? 0 : 1)).current;
+  const last = useRef<string | null>(null);
   useEffect(() => {
-    if (!runtime.motion) {
+    const changed = last.current !== scene;
+    last.current = scene;
+    if (!runtime.motion || !changed) {
       value.setValue(1);
       return;
     }

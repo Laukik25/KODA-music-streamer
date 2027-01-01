@@ -23,6 +23,9 @@ import { ContextMenu } from './src/components/ContextMenu';
 import { Transition } from './src/components/MusicUI';
 import { appendLists } from './src/utils/spotify';
 import { type SearchMode } from './src/utils/search';
+import { ArtistProfile } from './src/screens/ArtistProfile';
+import { ReleaseAlerts } from './src/contexts/ReleaseAlerts';
+import type { Artist } from './src/utils/catalog';
 import { SearchScreen } from './src/screens/SearchScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { FullScreenPlayer } from './src/screens/FullScreenPlayer';
@@ -38,6 +41,11 @@ function MainApp() {
   backupEnabled.current = p.autoBackup;
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [artistsFound, setArtistsFound] = useState<Artist[]>([]);
+  const [stack, setStack] = useState<Artist[]>([]);
+  const selected = stack.at(-1);
+  const openArtist = (artist: Artist) => setStack(rows => [...rows.slice(-10), artist]);
+  const backArtist = () => setStack(rows => rows.slice(0, -1));
   const [songs, setSongs] = useState<Song[]>([]);
   const [currentTab, setCurrentTab] = useState<Tab>('home');
 
@@ -285,6 +293,8 @@ function MainApp() {
   const changeQuery = (query: string, next: SearchMode = mode) => {
     clearTimeout(timerRef.current);
     searchId.current++;
+    setStack([]);
+    setArtistsFound([]);
     setSearchQuery(query);
     setMode(next);
     setSongs(previous => (previous.length ? [] : previous));
@@ -324,8 +334,11 @@ function MainApp() {
         }
         return;
       }
-      const rows = await MusicService.search(query, mode);
-      if (id === searchId.current) setSongs(rows);
+      const result = await MusicService.lookup(query, mode);
+      if (id === searchId.current) {
+        setSongs(result.songs);
+        setArtistsFound(result.artists);
+      }
     } catch {
       if (id === searchId.current) setSongs([]);
     } finally {
@@ -339,6 +352,7 @@ function MainApp() {
   useEffect(() => {
     if (
       currentTab !== 'search' ||
+      mode === 'Lyrics' ||
       searchQuery.trim().length < 2 ||
       /^https?:/i.test(searchQuery.trim()) ||
       searched ||
@@ -399,6 +413,10 @@ function MainApp() {
         setCurrentTab('home');
         return true;
       }
+      if (currentTab === 'search' && selected) {
+        backArtist();
+        return true;
+      }
       if (currentTab === 'search' && searchQuery.length > 0) {
         changeQuery('');
         return true;
@@ -411,10 +429,11 @@ function MainApp() {
     };
     const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => backHandler.remove();
-  }, [currentTab, viewingPlaylistId, isModalVisible, searchQuery, isFullScreen, contextSong]);
+  }, [currentTab, viewingPlaylistId, isModalVisible, searchQuery, isFullScreen, contextSong, selected]);
 
   return (
     <View style={styles.masterContainer}>
+      <ReleaseAlerts />
       <Animated.View style={[styles.appWrapper, { transform: [{ scale }], opacity }]}>
         <View
           style={{
@@ -451,13 +470,26 @@ function MainApp() {
                 open={setContextSong}
                 expand={() => setIsFullScreen(true)}
                 settings={() => open('Modes')}
-                search={() => {
-                  changeQuery('');
+                search={(term = '') => {
+                  changeQuery(term, 'All');
                   setCurrentTab('search');
                 }}
               />
+            ) : currentTab === 'search' && selected ? (
+              <ArtistProfile
+                key={selected.id || selected.name}
+                artist={selected}
+                seed={[...results, ...searchable]}
+                accent={uiLabAccent}
+                back={backArtist}
+                open={openArtist}
+                play={(song, list) => void playSong(song, list, false)}
+                menu={setContextSong}
+              />
             ) : currentTab === 'search' ? (
               <SearchScreen
+                directory={artistsFound}
+                openArtist={openArtist}
                 searchQuery={searchQuery}
                 setSearchQuery={changeQuery}
                 recent={recent}
